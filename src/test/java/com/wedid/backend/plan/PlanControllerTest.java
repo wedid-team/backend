@@ -176,14 +176,14 @@ class PlanControllerTest {
     }
 
     @Test
-    void 예산은_100만_원_이상_99999만_원_이하_만_원_단위만_받는다() throws Exception {
-        for (String budget : List.of("999999", "999990001", "30005000", "0")) {
+    void 예산은_100만_원_이상_9자리까지_만_원_단위만_받는다() throws Exception {
+        for (String budget : List.of("999999", "10000000000000", "30005000", "0")) {
             mockMvc.perform(post("/api/v1/plans").cookie(loggedIn())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(VALID_BODY.replace("30000000", budget)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message")
-                            .value("예산은 100만 원 이상 99,999만 원 이하, 만 원 단위로 입력해주세요."));
+                            .value("예산은 100만 원 이상, 만 원 단위로 9자리까지 입력해 주세요"));
         }
 
         String noBudget = VALID_BODY.replace("\"budget\": 30000000,", "");

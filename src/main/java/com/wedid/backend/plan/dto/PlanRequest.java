@@ -41,7 +41,7 @@ public record PlanRequest(
 ) {
 
     public static final long BUDGET_MIN = 1_000_000L;
-    public static final long BUDGET_MAX = 999_990_000L;
+    public static final long BUDGET_MAX = 9_999_999_990_000L;
     public static final long BUDGET_UNIT = 10_000L;
 
     private static final Set<String> SDM_BAND_CODES = Set.of("BASIC", "STANDARD", "PREMIUM", "LUXURY");
@@ -78,7 +78,7 @@ public record PlanRequest(
         return toEstimateConditions().isValidMoods();
     }
 
-    @AssertTrue(message = "예산은 100만 원 이상 99,999만 원 이하, 만 원 단위로 입력해주세요.")
+    @AssertTrue(message = "예산은 100만 원 이상, 만 원 단위로 9자리까지 입력해 주세요")
     public boolean isValidBudget() {
         return budget == null
                 || (budget >= BUDGET_MIN && budget <= BUDGET_MAX && budget % BUDGET_UNIT == 0);
