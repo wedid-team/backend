@@ -1,5 +1,7 @@
 package com.wedid.backend.invitation.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.wedid.backend.auth.web.LoginUser;
 import com.wedid.backend.invitation.dto.InvitationAcceptRequest;
 import com.wedid.backend.invitation.dto.InvitationAcceptResponse;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  *   <li>POST /api/v1/invitations/{token}/accept: 합류 (로그인 필요)</li>
  * </ul>
  */
+@Tag(name = "짝꿍 초대")
 @RestController
 @RequestMapping("/api/v1/invitations")
 public class InvitationController {
@@ -34,11 +37,13 @@ public class InvitationController {
         this.invitationService = invitationService;
     }
 
+    @Operation(summary = "초대 링크 생성", description = "짝꿍 초대용 토큰 발급. 7일 동안 유효. 로그인 필요")
     @PostMapping
     public ResponseEntity<InvitationCreateResponse> create(@AuthenticationPrincipal LoginUser loginUser) {
         return ResponseEntity.status(HttpStatus.CREATED).body(invitationService.create(loginUser.id()));
     }
 
+    @Operation(summary = "초대 링크 확인", description = "링크 상태와 초대한 사람 이름 반환. 비로그인 조회 가능")
     @GetMapping("/{token}")
     public InvitationPreviewResponse preview(
             @PathVariable String token,
@@ -47,6 +52,7 @@ public class InvitationController {
         return invitationService.preview(token, loginUser == null ? null : loginUser.id());
     }
 
+    @Operation(summary = "초대 수락", description = "초대받은 계획에 짝꿍으로 합류. 기존 계획이 있으면 삭제 동의 필요. 로그인 필요")
     @PostMapping("/{token}/accept")
     public InvitationAcceptResponse accept(
             @PathVariable String token,
