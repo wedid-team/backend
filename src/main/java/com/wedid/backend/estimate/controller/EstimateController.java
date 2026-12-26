@@ -1,7 +1,6 @@
+
 package com.wedid.backend.estimate.controller;
 
-import io.swagger.v3.oas.annotations.Operation;
-import io.swagger.v3.oas.annotations.tags.Tag;
 import com.wedid.backend.estimate.dto.EstimateRequest;
 import com.wedid.backend.estimate.dto.HallCostEstimate;
 import com.wedid.backend.estimate.service.EstimateService;
@@ -13,7 +12,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Optional;
 
-@Tag(name = "예상 비용")
 @RestController
 @RequestMapping("/api/v1/estimates")
 public class EstimateController {
@@ -24,7 +22,6 @@ public class EstimateController {
         this.estimateService = estimateService;
     }
 
-    @Operation(summary = "예식장 예상 비용 계산", description = "지역, 하객 수 기준 예식장 최소~최대 비용 반환. 계산 불가 시 422")
     @PostMapping("/hall")
     public ResponseEntity<?> calculateHallEstimate(
             @Valid @RequestBody EstimateRequest request
