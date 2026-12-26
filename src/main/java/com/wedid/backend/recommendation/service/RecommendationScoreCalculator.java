@@ -3,37 +3,19 @@ package com.wedid.backend.recommendation.service;
 
 import org.springframework.stereotype.Component;
 
-import java.util.Set;
-import java.util.HashSet;
-
 @Component
 public class RecommendationScoreCalculator {
 
-    public int calculateMoodScore(
-            Set<String> preferredMoods,
-            Set<String> hallMoods
-    ) {
-        // '상관없어요' 또는 미선택은 평가 제외
-        if (preferredMoods == null || preferredMoods.isEmpty()) {
-            throw new IllegalArgumentException(
-                    "Mood scoring is excluded when no preference is selected"
-            );
-        }
+    // 추천 항목별 최대 배점
+    private static final double BUDGET_MAX_SCORE = 50.0;
+    private static final double PRICE_MAX_SCORE = 30.0;
+    private static final double SIZE_MAX_SCORE = 20.0;
 
-        // 웨딩홀 분위기 정보 없음: 8점
-        if (hallMoods == null || hallMoods.isEmpty()) {
-            return 8;
-        }
+    // 예산 초과 허용 비율
+    private static final double BUDGET_ALPHA = 0.25;
 
-        // 사용자와 웨딩홀 태그 중복 제거 및 비교
-        Set<String> uniquePreferred = new HashSet<>(preferredMoods);
-        Set<String> uniqueHall = new HashSet<>(hallMoods);
-
-        uniquePreferred.retainAll(uniqueHall);
-
-        // 하나라도 일치하면 25점
-        return uniquePreferred.isEmpty() ? 0 : 25;
-    }
+    // 가격 경쟁력 평가 시 동일 가격으로 판단하는 기준
+    private static final double PRICE_SIMILARITY_THRESHOLD = 0.01;
 
     public double calculateBudgetScore(
             long totalMin,
@@ -54,24 +36,25 @@ public class RecommendationScoreCalculator {
             throw new IllegalArgumentException("Invalid total cost range");
         }
 
+        double halfScore = BUDGET_MAX_SCORE / 2.0;
+
         // 완전 적합: 최대 예상 비용까지 예산 이내
         if (totalMax <= budget) {
-            return 40.0;
+            return BUDGET_MAX_SCORE;
         }
 
         // 부분 적합: 최소 비용은 예산 이내, 최대 비용은 초과
         if (totalMin <= budget) {
-            return 20.0 + 20.0
+            return halfScore + halfScore
                     * (budget - totalMin)
                     / (double) (totalMax - totalMin);
         }
 
-        // 예산 초과: 초과율에 따라 0~20점
-        double alpha = 0.25;
-
-        return 20.0 * Math.max(
+        // 예산 초과: 초과율에 따라 0~25점
+        return halfScore * Math.max(
                 0.0,
-                1.0 - (totalMin - (double) budget) / (alpha * budget)
+                1.0 - (totalMin - (double) budget)
+                        / (BUDGET_ALPHA * budget)
         );
     }
 
@@ -86,7 +69,9 @@ public class RecommendationScoreCalculator {
         }
 
         if (lowestPrice < 0 || highestPrice < lowestPrice) {
-            throw new IllegalArgumentException("Invalid comparison price range");
+            throw new IllegalArgumentException(
+                    "Invalid comparison price range"
+            );
         }
 
         double hallMid = hallMin / 2.0 + hallMax / 2.0;
@@ -100,11 +85,13 @@ public class RecommendationScoreCalculator {
         // 후보 가격이 동일하거나 가격 차이가 1% 이하인 경우
         if (lowestPrice == highestPrice ||
                 (lowestPrice > 0 &&
-                        (highestPrice - lowestPrice) / lowestPrice <= 0.01)) {
-            return 25.0;
+                        (highestPrice - lowestPrice) / lowestPrice
+                                <= PRICE_SIMILARITY_THRESHOLD)) {
+            return PRICE_MAX_SCORE;
         }
 
-        return 25.0 * (highestPrice - hallMid)
+        // 가격이 저렴할수록 높은 점수 부여
+        return PRICE_MAX_SCORE * (highestPrice - hallMid)
                 / (highestPrice - lowestPrice);
     }
 
@@ -129,7 +116,7 @@ public class RecommendationScoreCalculator {
 
         // 최소 보증 인원이 0이면 제한 없음
         if (guaranteedGuests == 0) {
-            return 10.0;
+            return SIZE_MAX_SCORE;
         }
 
         // 하객 구간 중앙값
@@ -137,16 +124,15 @@ public class RecommendationScoreCalculator {
 
         // 하객 중앙값이 최소 보증 인원 이상
         if (guestMid >= guaranteedGuests) {
-            return 10.0;
+            return SIZE_MAX_SCORE;
         }
 
         // 최소 보증 인원이 더 많은 경우
-        return 10.0 * guestMid / guaranteedGuests;
+        return SIZE_MAX_SCORE * guestMid / guaranteedGuests;
     }
 
     public double calculateTotalScore(
             Double budgetScore,
-            Integer moodScore,
             Double priceScore,
             Double sizeScore
     ) {
@@ -155,47 +141,42 @@ public class RecommendationScoreCalculator {
 
         if (budgetScore != null) {
             if (!Double.isFinite(budgetScore)
-                    || budgetScore < 0 || budgetScore > 40) {
+                    || budgetScore < 0
+                    || budgetScore > BUDGET_MAX_SCORE) {
                 throw new IllegalArgumentException("Invalid budget score");
             }
-            earned += budgetScore;
-            maximum += 40;
-        }
 
-        if (moodScore != null) {
-            if (moodScore < 0 || moodScore > 25) {
-                throw new IllegalArgumentException("Invalid mood score");
-            }
-            earned += moodScore;
-            maximum += 25;
+            earned += budgetScore;
+            maximum += BUDGET_MAX_SCORE;
         }
 
         if (priceScore != null) {
             if (!Double.isFinite(priceScore)
-                    || priceScore < 0 || priceScore > 25) {
+                    || priceScore < 0
+                    || priceScore > PRICE_MAX_SCORE) {
                 throw new IllegalArgumentException("Invalid price score");
             }
+
             earned += priceScore;
-            maximum += 25;
+            maximum += PRICE_MAX_SCORE;
         }
 
         if (sizeScore != null) {
             if (!Double.isFinite(sizeScore)
-                    || sizeScore < 0 || sizeScore > 10) {
+                    || sizeScore < 0
+                    || sizeScore > SIZE_MAX_SCORE) {
                 throw new IllegalArgumentException("Invalid size score");
             }
+
             earned += sizeScore;
-            maximum += 10;
+            maximum += SIZE_MAX_SCORE;
         }
 
         if (maximum == 0) {
             throw new IllegalArgumentException("No applicable scores");
         }
 
+        // 적용 가능한 평가 항목을 기준으로 100점 만점 환산
         return earned / maximum * 100.0;
     }
-
-
-
-
 }

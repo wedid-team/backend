@@ -227,7 +227,7 @@ public class PlanService {
                 GuestChoice.fromRangeCode(request.guestRangeCode()),
                 schedule,
                 request.budget() == null ? null : BigDecimal.valueOf(request.budget()),
-                request.normalizedMoods(),
+                List.of(),
                 band.getId()
         );
     }
@@ -279,8 +279,7 @@ public class PlanService {
                 month == null ? null : month.getMonthValue(),
                 schedule.effectiveWeddingDate(),
                 schedule.isEstimatedDate(),
-                plan.getBudgetAmount(),
-                plan.getPreferredMoods()
+                plan.getBudgetAmount()
         );
 
         PlanResponse.SdmBand sdmBand = new PlanResponse.SdmBand(

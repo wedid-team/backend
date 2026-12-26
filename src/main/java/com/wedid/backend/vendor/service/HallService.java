@@ -16,7 +16,6 @@ import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -73,11 +72,8 @@ public class HallService {
             int size,
             String sort,
             Long userBudget,
-            Set<String> preferredMoods,
             Set<String> moodFilters,
             String priceVisibility
-
-
     ) {
 
 
@@ -208,6 +204,9 @@ public class HallService {
                         ));
 
 
+
+// 예산 적합도(50점), 가격 경쟁력(30점),
+// 규모 적합도(20점)를 기반으로 추천 점수 계산
         Map<Long, Double> recommendationScores =
                 prices.stream()
                         .collect(Collectors.toMap(
@@ -216,14 +215,11 @@ public class HallService {
                                         hall,
                                         prices,
                                         userBudget,
-                                        preferredMoods,
-                                        hallMoodsById.getOrDefault(hall.hallId(), Set.of()),
                                         minGuests,
                                         maxGuests
-
-
                                 )
                         ));
+
         // 분위기 필터에 일치하는 홀 ID
         Set<Long> moodMatchedIds = halls.keySet().stream()
                 .filter(hallId ->

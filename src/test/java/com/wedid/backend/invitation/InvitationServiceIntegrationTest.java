@@ -480,6 +480,6 @@ class InvitationServiceIntegrationTest {
         return new PlanRequest(
                 "PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.EXACT,
                 LocalDate.of(2027, 10, 9), null, null,
-                30_000_000L, List.of("BRIGHT"), null);
+                30_000_000L, null);
     }
 }

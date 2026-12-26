@@ -452,6 +452,6 @@ class RoadmapServiceIntegrationTest {
         return new PlanRequest(
                 "PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.EXACT,
                 LocalDate.of(2027, 10, 9), null, null,
-                budget, List.of("BRIGHT"), null);
+                budget, null);
     }
 }

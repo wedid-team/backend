@@ -7,7 +7,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
 import java.time.LocalDate;
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -28,8 +27,7 @@ class RecommendationIntegrationTest {
                 100,
                 150,
                 LocalDate.of(2028, 3, 18),
-                30_000_000L,
-                Set.of("화사한")
+                30_000_000L
         );
 
         System.out.println("=== 실제 DB 기반 추천 결과 ===");

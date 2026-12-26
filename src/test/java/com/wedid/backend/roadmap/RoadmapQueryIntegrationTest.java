@@ -36,7 +36,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -192,7 +191,7 @@ class RoadmapQueryIntegrationTest {
     @Test
     void 예식_시기를_월만_정하면_그_달_1일_기준_예상_D_day다() {
         planService.create(GROOM, new PlanRequest("PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.MONTH,
-                null, 2027, 10, 30_000_000L, List.of("BRIGHT"), null));
+                null, 2027, 10, 30_000_000L, null));
         flushAndClear();
 
         RoadmapResponse.Wedding wedding = roadmapService.getRoadmap(GROOM).wedding();
@@ -311,7 +310,7 @@ class RoadmapQueryIntegrationTest {
     private PlanResponse createPlan(LocalDate weddingDate) {
         PlanResponse plan = planService.create(GROOM, new PlanRequest(
                 "PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.EXACT,
-                weddingDate, null, null, 30_000_000L, List.of("BRIGHT"), null));
+                weddingDate, null, null, 30_000_000L, null));
         flushAndClear();
         return plan;
     }

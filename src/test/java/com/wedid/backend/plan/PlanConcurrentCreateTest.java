@@ -25,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDate;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -167,6 +166,6 @@ class PlanConcurrentCreateTest {
     private static PlanRequest request() {
         return new PlanRequest(
                 "PLAN_CONCURRENCY_REGION", "FROM_150_TO_200", WeddingDateType.EXACT,
-                LocalDate.of(2027, 10, 9), null, null, null, List.of(), null);
+                LocalDate.of(2027, 10, 9), null, null, null, null);
     }
 }
