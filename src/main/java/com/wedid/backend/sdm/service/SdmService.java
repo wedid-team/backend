@@ -143,9 +143,17 @@ public class SdmService {
         List<SdmCombinationsResponse.Item> items = List.of(pick.studio(), pick.dress(), pick.makeup()).stream()
                 .map(candidate -> toItem(vendorById.get(candidate.vendorId())))
                 .toList();
+        BigDecimal totalMin = items.stream()
+                .map(item -> item.priceRange().min())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal totalMax = items.stream()
+                .map(item -> item.priceRange().max())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
         return new SdmCombinationsResponse.Combination(
                 pick.type().name(), pick.type().label(),
-                BigDecimal.valueOf(pick.total()), BigDecimal.valueOf(pick.target()), items);
+                BigDecimal.valueOf(pick.total()),
+                new SdmCombinationsResponse.PriceRange(totalMin, totalMax),
+                BigDecimal.valueOf(pick.target()), items);
     }
 
     private static SdmCombinationsResponse.Item toItem(VendorPrice vendor) {

@@ -129,8 +129,9 @@ class SdmControllerTest {
                 6, 5, null, List.of(new SdmCombinationsResponse.Source("더리본", "https://www.price.go.kr/", "2026-01", null)));
         return new SdmCombinationsResponse(
                 new SdmCombinationsResponse.Tier("PREMIUM", "프리미엄", new BigDecimal("4200000"), true, new BigDecimal("5300000"), false),
-                List.of(new SdmCombinationsResponse.Combination("VALUE", "실속형", new BigDecimal("4380000"), new BigDecimal("4380000"), List.of(item))),
-                null,
+                List.of(new SdmCombinationsResponse.Combination("VALUE", "실속형", new BigDecimal("4380000"),
+                        new SdmCombinationsResponse.PriceRange(new BigDecimal("4000000"), new BigDecimal("4800000")),
+                        new BigDecimal("4380000"), List.of(item))),                null,
                 new SdmCombinationsResponse.Basis("p", "s", "b", "e", List.of(), List.of(), 125, 54, List.of(), "2026-11-active-1"));
     }
 
