@@ -1,5 +1,7 @@
 package com.wedid.backend.auth.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.wedid.backend.auth.dto.AuthMeResponse;
 import com.wedid.backend.auth.service.AuthService;
 import com.wedid.backend.auth.service.InvalidRefreshTokenException;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 로그인 시작(GET /api/v1/auth/login/{provider})과 콜백(/api/v1/auth/callback/{provider})은
  * Spring Security OAuth2 필터가 처리한다(SecurityConfig 참고).
  */
+@Tag(name = "로그인")
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
@@ -46,12 +49,14 @@ public class AuthController {
     }
 
     /** 비로그인이어도 401이 아니라 authenticated=false로 응답한다. */
+    @Operation(summary = "로그인 상태 확인", description = "로그인 여부와 사용자 정보 반환. 비로그인도 200 응답")
     @GetMapping("/me")
     public AuthMeResponse me(@AuthenticationPrincipal LoginUser loginUser) {
         return authService.me(loginUser);
     }
 
     /** 리프레시 토큰 쿠키로 새 액세스·리프레시 토큰을 발급한다. 실패하면 쿠키를 지우고 401. */
+    @Operation(summary = "토큰 갱신", description = "리프레시 토큰 쿠키로 새 토큰 발급. 실패 시 401")
     @PostMapping("/refresh")
     public ResponseEntity<?> refresh(HttpServletRequest request, HttpServletResponse response) {
         try {
@@ -73,6 +78,7 @@ public class AuthController {
     }
 
     /** 리프레시 토큰을 폐기하고 쿠키를 지운다. 로그인 상태가 아니어도 204. 계획은 계정에 유지된다(U-08). */
+    @Operation(summary = "로그아웃", description = "토큰 폐기 및 쿠키 삭제")
     @PostMapping("/logout")
     public ResponseEntity<Void> logout(HttpServletRequest request, HttpServletResponse response) {
         cookieManager.readRefreshToken(request).ifPresent(refreshTokenService::revoke);

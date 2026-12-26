@@ -1,12 +1,14 @@
-
 package com.wedid.backend.estimate.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 
+@Tag(name = "하객 수 구간", description = "하객 수 선택지 조회")
 @RestController
 @RequestMapping("/api/v1")
 public class GuestRangeController {
@@ -18,6 +20,7 @@ public class GuestRangeController {
             Integer maxGuests
     ) {}
 
+    @Operation(summary = "하객 수 선택지 조회", description = "하객 수 선택지 7개 반환. '아직 모르겠어요'는 150~200명 기준")
     @GetMapping("/guest-ranges")
     public List<GuestRangeResponse> getGuestRanges() {
         return List.of(
