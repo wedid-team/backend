@@ -15,7 +15,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
-import java.util.Set;
 
 @Service
 public class RecommendationService {
@@ -276,53 +275,39 @@ public class RecommendationService {
         );
     }
 
-    public Integer calculateHallMoodScore(
-            Set<String> preferredMoods,
-            Set<String> hallMoods
-    ) {
-        // 사용자가 분위기를 선택하지 않았다면 평가 제외
-        if (preferredMoods == null || preferredMoods.isEmpty()) {
-            return null;
-        }
 
-        return scoreCalculator.calculateMoodScore(
-                preferredMoods,
-                hallMoods
-        );
-    }
+
 
     public Double calculateHallTotalScore(
             HallPriceResult hall,
             List<HallPriceResult> candidates,
             Long userBudget,
-            Set<String> preferredMoods,
-            Set<String> hallMoods,
             int minGuests,
             int maxGuests
     ) {
+        // 예산 적합도: 최대 50점
         Double budgetScore = calculateHallBudgetScore(
                 hall, userBudget
         );
 
-        Integer moodScore = calculateHallMoodScore(
-                preferredMoods, hallMoods
-        );
-
+        // 가격 경쟁력: 최대 30점
         Double priceScore = calculateHallPriceScore(
                 hall, candidates
         );
 
+        // 규모 적합도: 최대 20점
         Double sizeScore = calculateHallSizeScore(
                 hall, minGuests, maxGuests
         );
 
+        // 적용 가능한 평가 항목을 기준으로 100점 환산
         return scoreCalculator.calculateTotalScore(
                 budgetScore,
-                moodScore,
                 priceScore,
                 sizeScore
         );
     }
+
 
     // 하객 구간별 최소·최대 비용 계산
     public HallPriceRange calculateHallPrice(
@@ -530,13 +515,13 @@ public class RecommendationService {
                 .limit(5)
                 .toList();
     }
+
     public List<RankedHall> recommendTopFive(
             String regionCode,
             int minGuests,
             int maxGuests,
             LocalDate weddingDate,
-            Long userBudget,
-            Set<String> preferredMoods
+            Long userBudget
     ) {
         // 1. 실제 DB에서 예식장 후보 및 예상 비용 조회
         List<HallPriceResult> candidates = findHallPrices(
@@ -553,15 +538,10 @@ public class RecommendationService {
         // 2. 예식장별 추천 점수 계산
         List<RankedHall> ranked = candidates.stream()
                 .map(hall -> {
-                    // 현재 DB에 홀별 분위기 태그가 없으므로 정보 없음 처리
-                    Set<String> hallMoods = Set.of();
-
                     double totalScore = calculateHallTotalScore(
                             hall,
                             candidates,
                             userBudget,
-                            preferredMoods,
-                            hallMoods,
                             minGuests,
                             maxGuests
                     );
@@ -573,4 +553,5 @@ public class RecommendationService {
         // 3. 점수순 정렬 후 상위 5개 반환
         return rankTopFive(ranked);
     }
+
 }

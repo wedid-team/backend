@@ -194,7 +194,7 @@ class SdmServiceIntegrationTest {
         assertThat(sdmService.getCombinations(GROOM, null).tier().code()).isEqualTo("STANDARD");
 
         planService.create(GROOM, new PlanRequest("PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.EXACT,
-                LocalDate.of(2027, 10, 9), null, null, 30_000_000L, List.of("BRIGHT"), "LUXURY"));
+                LocalDate.of(2027, 10, 9), null, null, 30_000_000L, "LUXURY"));
 
         assertThat(sdmService.getCombinations(GROOM, null).tier().code()).isEqualTo("LUXURY");
     }

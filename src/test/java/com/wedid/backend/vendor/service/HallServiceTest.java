@@ -123,7 +123,6 @@ class HallServiceTest {
                 "recommended",
                 null,
                 Set.of(),
-                Set.of(),
                 "ALL"
         );
 

@@ -3,18 +3,16 @@ package com.wedid.backend.vendor.controller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.wedid.backend.vendor.dto.HallListResponse;
+import com.wedid.backend.vendor.dto.HallDetailResponse;
+import com.wedid.backend.vendor.dto.HallCompareResponse;
+import com.wedid.backend.vendor.dto.MarketPriceResponse;
 import com.wedid.backend.vendor.service.HallService;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDate;
-
-import java.util.Set;
-import com.wedid.backend.vendor.dto.HallDetailResponse;
-
-import com.wedid.backend.vendor.dto.HallCompareResponse;
 import java.util.List;
-import com.wedid.backend.vendor.dto.MarketPriceResponse;
+import java.util.Set;
 
 @Tag(name = "예식장")
 @RestController
@@ -40,16 +38,9 @@ public class HallController {
             @RequestParam(defaultValue = "10") int size,
             @RequestParam(defaultValue = "name") String sort,
             @RequestParam(required = false) Long userBudget,
-            @RequestParam(required = false) Set<String> preferredMoods,
             @RequestParam(required = false) Set<String> moodFilters,
             @RequestParam(defaultValue = "ALL") String priceVisibility
-
-
-
     ) {
-
-
-
         return hallService.getHalls(
                 regionCode,
                 minGuests,
@@ -59,13 +50,9 @@ public class HallController {
                 size,
                 sort,
                 userBudget,
-                preferredMoods,
                 moodFilters,
                 priceVisibility
         );
-
-
-
     }
     @Operation(summary = "예식장 상세 조회", description = "예식장 한 곳의 기본 정보, 주소(지도 표시용), 예상 비용 반환. 로그인 필요")
     @GetMapping("/{id}")
@@ -117,6 +104,4 @@ public class HallController {
                 weddingDate
         );
     }
-
-
 }

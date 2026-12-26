@@ -15,7 +15,6 @@ import com.wedid.backend.vendor.repository.PriceRecordRepository;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 
 class RecommendationServiceTest {
 
@@ -410,8 +409,8 @@ class RecommendationServiceTest {
                 30_000_000L
         );
 
-        // 총 예상 비용 상한이 예산 이하이므로 40점
-        assertEquals(40.0, score);
+        // 총 예상 비용 상한이 예산 이하이므로 50점
+        assertEquals(50.0, score);
     }
     @Test
     void calculateHallSizeScoreWithGuaranteedGuests() {
@@ -433,8 +432,8 @@ class RecommendationServiceTest {
         );
 
         // 하객 중앙값 125명, 보증 인원 130명
-        // 10 × 125 / 130 = 약 9.6154점
-        assertEquals(10.0 * 125 / 130, score, 0.0001);
+        // 20 × 125 / 130 = 약 19.2308점
+        assertEquals(20.0 * 125 / 130, score, 0.0001);
     }
     @Test
     void calculateHallPriceScoreWithThreeCandidates() {
@@ -462,13 +461,13 @@ class RecommendationServiceTest {
         var candidates = List.of(hallA, hallB, hallC);
 
         assertEquals(
-                25.0,
+                30.0,
                 service.calculateHallPriceScore(hallA, candidates),
                 0.0001
         );
 
         assertEquals(
-                12.5,
+                15.0,
                 service.calculateHallPriceScore(hallB, candidates),
                 0.0001
         );
@@ -479,43 +478,7 @@ class RecommendationServiceTest {
                 0.0001
         );
     }
-    @Test
-    void calculateHallMoodScoreWithDifferentConditions() {
-        // 1. 사용자와 예식장 분위기가 일치
-        assertEquals(
-                25,
-                service.calculateHallMoodScore(
-                        Set.of("화사한"),
-                        Set.of("화사한", "클래식")
-                )
-        );
 
-        // 2. 분위기가 일치하지 않음
-        assertEquals(
-                0,
-                service.calculateHallMoodScore(
-                        Set.of("화사한"),
-                        Set.of("모던")
-                )
-        );
-
-        // 3. 예식장 분위기 정보 없음
-        assertEquals(
-                8,
-                service.calculateHallMoodScore(
-                        Set.of("화사한"),
-                        Set.of()
-                )
-        );
-
-        // 4. 사용자가 분위기를 선택하지 않음
-        assertNull(
-                service.calculateHallMoodScore(
-                        Set.of(),
-                        Set.of("화사한")
-                )
-        );
-    }
     @Test
     void calculateHallTotalScoreWithAllConditions() {
         var hallA = new RecommendationService.HallPriceResult(
@@ -545,14 +508,13 @@ class RecommendationServiceTest {
                 hallB,
                 candidates,
                 30_000_000L,
-                Set.of("화사한"),
-                Set.of("화사한"),
                 100,
                 150
         );
 
-        assertEquals(87.5, score, 0.0001);
+        assertEquals(85.0, score, 0.0001);
     }
+
     @Test
     void rankTopFiveShouldReturnHighestScoringHalls() {
         var candidates = List.of(
@@ -682,8 +644,7 @@ class RecommendationServiceTest {
                 100,
                 150,
                 LocalDate.of(2028, 3, 18),
-                30_000_000L,
-                Set.of("화사한")
+                30_000_000L
         );
 
         // 4. 추천 결과 검증

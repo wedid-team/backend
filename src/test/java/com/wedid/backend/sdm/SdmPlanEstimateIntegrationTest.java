@@ -33,7 +33,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -168,7 +167,7 @@ class SdmPlanEstimateIntegrationTest {
 
     private static PlanRequest request(String bandCode, Long budget) {
         return new PlanRequest("PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.EXACT,
-                LocalDate.of(2027, 10, 9), null, null, budget, List.of("BRIGHT"), bandCode);
+                LocalDate.of(2027, 10, 9), null, null, budget, bandCode);
     }
 
     private void flushAndClear() {

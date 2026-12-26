@@ -69,17 +69,16 @@ class PlanControllerTest {
     private static final UUID USER_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
 
     private static final String VALID_BODY = """
-            {
-              "regionCode": "SEOUL_GANGNAM",
-              "guestRangeCode": "FROM_150_TO_200",
-              "weddingDateType": "MONTH",
-              "weddingYear": 2027,
-              "weddingMonth": 10,
-              "budget": 30000000,
-              "moods": ["BRIGHT"],
-              "sdmBandCode": "STANDARD"
-            }
-            """;
+        {
+          "regionCode": "SEOUL_GANGNAM",
+          "guestRangeCode": "FROM_150_TO_200",
+          "weddingDateType": "MONTH",
+          "weddingYear": 2027,
+          "weddingMonth": 10,
+          "budget": 30000000,
+          "sdmBandCode": "STANDARD"
+        }
+        """;
 
     @Autowired
     private MockMvc mockMvc;

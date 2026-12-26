@@ -114,7 +114,6 @@ class PlanServiceIntegrationTest {
         assertThat(plan.conditions().regionCode()).isEqualTo("PLAN_TEST_REGION");
         assertThat(plan.conditions().guestRangeCode()).isEqualTo("FROM_150_TO_200");
         assertThat(plan.conditions().budget()).isEqualByComparingTo("30000000");
-        assertThat(plan.conditions().moods()).containsExactly("BRIGHT", "CLASSIC");
         assertThat(plan.conditions().effectiveWeddingDate()).isEqualTo(LocalDate.of(2027, 10, 9));
         assertThat(plan.conditions().estimatedDate()).isFalse();
 
@@ -190,7 +189,7 @@ class PlanServiceIntegrationTest {
         flushAndClear();
         assertThatThrownBy(() -> planService.overwriteMine(GROOM, new PlanRequest(
                 "PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.MONTH,
-                null, 2026, 10, null, List.of(), null)))
+                null, 2026, 10, null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -245,7 +244,7 @@ class PlanServiceIntegrationTest {
         hallEstimateReturns("40000000", "50000000");
         PlanResponse overwritten = planService.overwriteMine(GROOM, new PlanRequest(
                 "PLAN_TEST_REGION", "FROM_250_TO_300", WeddingDateType.MONTH,
-                null, 2028, 3, null, List.of("ANY"), "PREMIUM"));
+                null, 2028, 3, null, "PREMIUM"));
         flushAndClear();
         PlanResponse plan = planService.getMine(GROOM);
 
@@ -263,7 +262,6 @@ class PlanServiceIntegrationTest {
         assertThat(plan.conditions().effectiveWeddingDate()).isEqualTo(LocalDate.of(2028, 3, 1));
         assertThat(plan.conditions().estimatedDate()).isTrue();
         assertThat(plan.conditions().budget()).isNull();
-        assertThat(plan.conditions().moods()).isEmpty();
         assertThat(plan.sdmBand().code()).isEqualTo("PREMIUM");
         assertThat(overwritten.sdmBand().code()).isEqualTo("PREMIUM");
 
@@ -365,7 +363,7 @@ class PlanServiceIntegrationTest {
         return new PlanRequest(
                 "PLAN_TEST_REGION", "FROM_150_TO_200", type,
                 date, null, null,
-                30_000_000L, List.of("BRIGHT", "CLASSIC"), bandCode);
+                30_000_000L, bandCode);
     }
 
     private static PlanResponse.Step step(PlanResponse plan, String code) {
