@@ -1,5 +1,6 @@
 package com.wedid.backend.roadmap.dto;
 
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Pattern;
 
@@ -10,6 +11,12 @@ import jakarta.validation.constraints.Pattern;
  * @param assignee  담당(P-07), 요청한 사람 기준: ME(나) / PARTNER(짝꿍) / BOTH(함께) / UNASSIGNED(담당 없음).
  *                  생략하면 그대로 둔다
  */
+@Schema(example = """
+        {
+          "completed": true,
+          "assignee": "ME"
+        }
+        """)
 public record TodoUpdateRequest(
         Boolean completed,
 
@@ -17,6 +24,7 @@ public record TodoUpdateRequest(
         String assignee
 ) {
 
+    @Schema(hidden = true)
     @AssertTrue(message = "바꿀 항목을 보내주세요.")
     public boolean isAnyFieldPresent() {
         return completed != null || assignee != null;
