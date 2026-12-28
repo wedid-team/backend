@@ -1,5 +1,7 @@
 package com.wedid.backend.invitation.dto;
 
+import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 /**
@@ -14,8 +16,28 @@ public record InvitationPreviewResponse(
         Status status,
         String inviterName,
         OffsetDateTime expiresAt,
-        ViewerPlan viewerPlan
+        ViewerPlan viewerPlan,
+        PlanSummary planSummary
 ) {
+
+    /**
+     * 초대한 계획 요약. 링크를 쓸 수 있을 때만 준다.
+     *
+     * @param remainingTodoCount 다음 할 단계에서 아직 안 한 할 일 수
+     */
+    public record PlanSummary(
+            String regionName,
+            LocalDate weddingDate,
+            Integer weddingYear,
+            Integer weddingMonth,
+            long dDay,
+            boolean estimatedDate,
+            BigDecimal totalMin,
+            BigDecimal totalMax,
+            String nextStepTitle,
+            int remainingTodoCount
+    ) {
+    }
 
     public enum Status {
         /** 합류할 수 있다. */

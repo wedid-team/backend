@@ -1,5 +1,6 @@
 package com.wedid.backend.invitation;
 
+import com.wedid.backend.invitation.service.InvitationPlanSummaryReader;
 import com.wedid.backend.estimate.dto.EstimateRequest.WeddingDateType;
 import com.wedid.backend.estimate.dto.HallCostEstimate;
 import com.wedid.backend.estimate.service.EstimateService;
@@ -62,8 +63,9 @@ import static org.mockito.Mockito.when;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({InvitationService.class, RoadmapService.class, PlanService.class, PlanPolicyResolver.class,
-        PlanEstimateRecorder.class, SdmEstimateCalculator.class, SdmBasePriceRepository.class,
+@Import({InvitationService.class, InvitationPlanSummaryReader.class, RoadmapService.class, PlanService.class,
+        PlanPolicyResolver.class, PlanEstimateRecorder.class,
+        SdmEstimateCalculator.class, SdmBasePriceRepository.class,
         InvitationServiceIntegrationTest.TestConfig.class})
 @Sql({"/sql/draft-policy-only.sql", "/sql/plan-fixture.sql"})
 class InvitationServiceIntegrationTest {
