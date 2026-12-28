@@ -1,5 +1,6 @@
 package com.wedid.backend.invitation;
 
+import com.wedid.backend.invitation.service.InvitationPlanSummaryReader;
 import com.wedid.backend.estimate.dto.EstimateRequest.WeddingDateType;
 import com.wedid.backend.estimate.dto.HallCostEstimate;
 import com.wedid.backend.estimate.service.EstimateService;
@@ -62,8 +63,9 @@ import static org.mockito.Mockito.when;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({InvitationService.class, RoadmapService.class, PlanService.class, PlanPolicyResolver.class,
-        PlanEstimateRecorder.class, SdmEstimateCalculator.class, SdmBasePriceRepository.class,
+@Import({InvitationService.class, InvitationPlanSummaryReader.class, RoadmapService.class, PlanService.class,
+        PlanPolicyResolver.class, PlanEstimateRecorder.class,
+        SdmEstimateCalculator.class, SdmBasePriceRepository.class,
         InvitationServiceIntegrationTest.TestConfig.class})
 @Sql({"/sql/draft-policy-only.sql", "/sql/plan-fixture.sql"})
 class InvitationServiceIntegrationTest {
@@ -248,6 +250,53 @@ class InvitationServiceIntegrationTest {
                 .hasMessage("초대 링크가 만료됐어요.");
         assertThatThrownBy(() -> invitationService.accept("no-such-token", BRIDE, false))
                 .isInstanceOf(InvitationExpiredException.class);
+    }
+
+    @Test
+    void 초대_확인에_계획_요약을_함께_준다() {
+        String token = invitationService.create(GROOM).token();
+        flushAndClear();
+
+        // 스드메 금액이 미정이면 총비용은 null
+        InvitationPreviewResponse.PlanSummary before = invitationService.preview(token, null).planSummary();
+        assertThat(before.regionName()).isEqualTo("계획 테스트 권역");
+        assertThat(before.weddingDate()).isEqualTo(LocalDate.of(2027, 10, 9));
+        assertThat(before.weddingYear()).isNull();
+        assertThat(before.weddingMonth()).isNull();
+        assertThat(before.dDay()).isEqualTo(319);
+        assertThat(before.estimatedDate()).isFalse();
+        assertThat(before.totalMin()).isNull();
+        assertThat(before.totalMax()).isNull();
+
+        // 첫 단계를 끝내면 다음 단계와 그 단계의 남은 할 일을 준다
+        List<RoadmapResponse.Step> steps = roadmapService.getRoadmap(GROOM).steps();
+        assertThat(before.nextStepTitle()).isEqualTo(steps.get(0).title());
+        RoadmapResponse.Step second = steps.get(1);
+        assertThat(second.todos()).isNotEmpty();
+        roadmapService.updateStepCompletion(GROOM, steps.get(0).stepId(), true);
+        flushAndClear();
+        InvitationPreviewResponse.PlanSummary next = invitationService.preview(token, null).planSummary();
+        assertThat(next.nextStepTitle()).isEqualTo(second.title());
+        assertThat(next.remainingTodoCount()).isEqualTo(second.todos().size());
+
+        // 할 일을 끝내면 남은 개수가 줄고, 총비용이 있으면 그대로 준다
+        roadmapService.updateTodo(GROOM, second.todos().getFirst().taskId(), new TodoUpdateRequest(true, null));
+        flushAndClear();
+        jdbc.update("update estimate_runs set total_min = 23600000, total_max = 34200000 where plan_id = ?",
+                groomPlan.planId());
+        InvitationPreviewResponse.PlanSummary after = invitationService.preview(token, null).planSummary();
+        assertThat(after.remainingTodoCount()).isEqualTo(second.todos().size() - 1);
+        assertThat(after.totalMin()).isEqualByComparingTo("23600000");
+        assertThat(after.totalMax()).isEqualByComparingTo("34200000");
+    }
+
+    @Test
+    void 만료된_링크에는_계획_요약을_주지_않는다() {
+        String token = invitationService.create(GROOM).token();
+        flushAndClear();
+        clock.set(NOW.plusSeconds(7 * 24 * 3600));
+
+        assertThat(invitationService.preview(token, null).planSummary()).isNull();
     }
 
     // ---- 만료 ----

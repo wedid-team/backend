@@ -3,6 +3,7 @@ package com.wedid.backend.invitation.service;
 import com.wedid.backend.invitation.dto.InvitationAcceptResponse;
 import com.wedid.backend.invitation.dto.InvitationCreateResponse;
 import com.wedid.backend.invitation.dto.InvitationPreviewResponse;
+import com.wedid.backend.invitation.dto.InvitationPreviewResponse.PlanSummary;
 import com.wedid.backend.invitation.dto.InvitationPreviewResponse.Status;
 import com.wedid.backend.invitation.dto.InvitationPreviewResponse.ViewerPlan;
 import com.wedid.backend.invitation.entity.PlanInvitation;
@@ -44,6 +45,7 @@ public class InvitationService {
     private final PlanRepository planRepository;
     private final PlanMemberRepository planMemberRepository;
     private final UserRepository userRepository;
+    private final InvitationPlanSummaryReader planSummaryReader;
     private final Clock clock;
 
     public InvitationService(
@@ -51,12 +53,14 @@ public class InvitationService {
             PlanRepository planRepository,
             PlanMemberRepository planMemberRepository,
             UserRepository userRepository,
+            InvitationPlanSummaryReader planSummaryReader,
             Clock clock
     ) {
         this.invitationRepository = invitationRepository;
         this.planRepository = planRepository;
         this.planMemberRepository = planMemberRepository;
         this.userRepository = userRepository;
+        this.planSummaryReader = planSummaryReader;
         this.clock = clock;
     }
 
@@ -98,8 +102,8 @@ public class InvitationService {
                 : null;
         ViewerPlan viewerPlan = viewerId == null || status == Status.ALREADY_MEMBER ? null : viewerPlanOf(viewerId);
 
-        return new InvitationPreviewResponse(status, inviterName, invitation.getExpiresAt(), viewerPlan);
-    }
+        PlanSummary planSummary = showInviter ? plan.map(planSummaryReader::read).orElse(null) : null;
+        return new InvitationPreviewResponse(status, inviterName, invitation.getExpiresAt(), viewerPlan, planSummary);    }
 
     /** 초대 합류. 성공하면 초대한 계획의 PARTNER가 된다. */
     @Transactional

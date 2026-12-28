@@ -214,9 +214,9 @@ class RoadmapControllerTest {
         mockMvc.perform(put("/api/v1/plans/me/contracts/" + ID).cookie(loggedIn())
                         .contentType(MediaType.APPLICATION_JSON).content("{\"actualAmount\":-1}"))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("실제 계약 금액은 0원 이상이어야 해요."));
+                .andExpect(jsonPath("$.message").value("1만 원 이상으로 입력해 주세요"));
         mockMvc.perform(put("/api/v1/plans/me/contracts/" + ID).cookie(loggedIn())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"actualAmount\":999990001}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"actualAmount\":9999999990001}"))
                 .andExpect(status().isBadRequest());
         verify(roadmapService, org.mockito.Mockito.never()).recordContractAmount(any(), any(), anyLong());
     }

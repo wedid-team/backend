@@ -147,6 +147,15 @@ class SdmServiceIntegrationTest {
     }
 
     @Test
+    void 조합_합계_범위는_세_업체_가격_범위를_더한_값이다() {
+        Combination value = sdmService.getCombinations(GROOM, "PREMIUM").combinations().get(0);
+
+        // 일드한남 165~198만 + 폴라리스 100~121만 + 룰루 71~88만
+        assertThat(value.totalPriceRange().min()).isEqualByComparingTo("3360000");
+        assertThat(value.totalPriceRange().max()).isEqualByComparingTo("4070000");
+    }
+
+    @Test
     void 대표_구성이_아닌_가격_행은_기본가에_넣지_않는다() {
         Item laura = sdmService.getCombinations(GROOM, "PREMIUM").combinations().get(1).items().get(0);
 

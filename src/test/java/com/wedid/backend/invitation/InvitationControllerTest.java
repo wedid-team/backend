@@ -127,8 +127,7 @@ class InvitationControllerTest {
     @Test
     void 링크_확인은_로그인_없이_된다() throws Exception {
         when(invitationService.preview(eq(TOKEN), isNull())).thenReturn(
-                new InvitationPreviewResponse(Status.VALID, "신랑", OffsetDateTime.parse("2026-12-01T03:00:00Z"), null));
-
+                new InvitationPreviewResponse(Status.VALID, "신랑", OffsetDateTime.parse("2026-12-01T03:00:00Z"), null, null));
         mockMvc.perform(get("/api/v1/invitations/" + TOKEN))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("VALID"))
@@ -139,8 +138,7 @@ class InvitationControllerTest {
     @Test
     void 로그인했으면_링크_확인에_내_회원_ID를_넘긴다() throws Exception {
         when(invitationService.preview(TOKEN, USER_ID)).thenReturn(
-                new InvitationPreviewResponse(Status.VALID, "신랑", null, ViewerPlan.HAS_PLAN));
-
+                new InvitationPreviewResponse(Status.VALID, "신랑", null, ViewerPlan.HAS_PLAN, null));
         mockMvc.perform(get("/api/v1/invitations/" + TOKEN).cookie(loggedIn()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.viewerPlan").value("HAS_PLAN"));

@@ -42,6 +42,7 @@ public record SdmCombinationsResponse(
             String type,
             String typeLabel,
             BigDecimal totalBasePrice,
+            PriceRange totalPriceRange,
             BigDecimal targetAmount,
             List<Item> items
     ) {

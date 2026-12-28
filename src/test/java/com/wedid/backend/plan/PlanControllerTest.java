@@ -13,6 +13,8 @@ import com.wedid.backend.global.security.SecurityConfig;
 import com.wedid.backend.plan.controller.PlanController;
 import com.wedid.backend.plan.dto.PlanRequest;
 import com.wedid.backend.plan.dto.PlanResponse;
+import com.wedid.backend.plan.entity.DatePrecision;
+import com.wedid.backend.plan.entity.PlanSchedule;
 import com.wedid.backend.plan.service.PlanAlreadyExistsException;
 import com.wedid.backend.plan.service.PlanNotFoundException;
 import com.wedid.backend.plan.service.PlanService;
@@ -28,11 +30,13 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -142,14 +146,43 @@ class PlanControllerTest {
     }
 
     @Test
-    void 선택_범위를_벗어난_예식_시기는_400이다() throws Exception {
-        when(planService.create(eq(USER_ID), any()))
-                .thenThrow(new IllegalArgumentException("예식 시기는 이번 달부터 2년 뒤까지 선택할 수 있어요."));
+    void 예식_시기는_2032년_12월까지_받고_그_뒤나_터무니없는_연도는_400이다() throws Exception {
+        // 서비스는 모킹하되 실제 선택 범위 규칙(PlanSchedule)을 그대로 적용한다. 오늘은 2026-11-24로 둔다
+        when(planService.create(eq(USER_ID), any())).thenAnswer(invocation -> {
+            PlanRequest request = invocation.getArgument(1);
+            PlanSchedule.resolve(DatePrecision.MONTH, null, request.weddingYear(), request.weddingMonth(),
+                    LocalDate.of(2026, 11, 24), null);
+            return response();
+        });
 
         mockMvc.perform(post("/api/v1/plans").cookie(loggedIn())
-                        .contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
+                        .contentType(MediaType.APPLICATION_JSON).content(monthBody(2032, 12)))
+                .andExpect(status().isCreated());
+        verify(planService).create(eq(USER_ID), argThat(r -> r.weddingYear() == 2032 && r.weddingMonth() == 12));
+
+        mockMvc.perform(post("/api/v1/plans").cookie(loggedIn())
+                        .contentType(MediaType.APPLICATION_JSON).content(monthBody(2033, 1)))
                 .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("예식 시기는 이번 달부터 2년 뒤까지 선택할 수 있어요."));
+                .andExpect(jsonPath("$.message").value("예식 시기는 이번 달부터 2032년 12월까지 선택할 수 있어요."));
+
+        mockMvc.perform(post("/api/v1/plans").cookie(loggedIn())
+                        .contentType(MediaType.APPLICATION_JSON).content(monthBody(Integer.MAX_VALUE, 1)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("예식 시기는 이번 달부터 2032년 12월까지 선택할 수 있어요."));
+    }
+
+    private static String monthBody(int year, int month) {
+        return """
+            {
+              "regionCode": "SEOUL_GANGNAM",
+              "guestRangeCode": "FROM_150_TO_200",
+              "weddingDateType": "MONTH",
+              "weddingYear": %d,
+              "weddingMonth": %d,
+              "budget": 30000000,
+              "sdmBandCode": "STANDARD"
+            }
+            """.formatted(year, month);
     }
 
     @Test
@@ -175,14 +208,14 @@ class PlanControllerTest {
     }
 
     @Test
-    void 예산은_100만_원_이상_99999만_원_이하_만_원_단위만_받는다() throws Exception {
-        for (String budget : List.of("999999", "999990001", "30005000", "0")) {
+    void 예산은_100만_원_이상_9자리까지_만_원_단위만_받는다() throws Exception {
+        for (String budget : List.of("999999", "10000000000000", "30005000", "0")) {
             mockMvc.perform(post("/api/v1/plans").cookie(loggedIn())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(VALID_BODY.replace("30000000", budget)))
                     .andExpect(status().isBadRequest())
                     .andExpect(jsonPath("$.message")
-                            .value("예산은 100만 원 이상 99,999만 원 이하, 만 원 단위로 입력해주세요."));
+                            .value("예산은 100만 원 이상, 만 원 단위로 9자리까지 입력해 주세요"));
         }
 
         String noBudget = VALID_BODY.replace("\"budget\": 30000000,", "");

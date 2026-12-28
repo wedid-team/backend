@@ -179,10 +179,10 @@ class PlanServiceIntegrationTest {
 
     @Test
     void 선택_범위를_벗어난_예식_시기는_저장하지_않는다() {
-        // 고정 시계 기준 오늘 2026-11-24 → 2026-11 ~ 2028-11만 허용 (E-15)
-        assertThatThrownBy(() -> planService.create(GROOM, request(WeddingDateType.EXACT, LocalDate.of(2028, 12, 2), null)))
+        // 고정 시계 기준 오늘 2026-11-24 → 2026-11 ~ 2032-12만 허용 (E-15, 화면설계서 11/30)
+        assertThatThrownBy(() -> planService.create(GROOM, request(WeddingDateType.EXACT, LocalDate.of(2033, 1, 1), null)))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("예식 시기는 이번 달부터 2년 뒤까지 선택할 수 있어요.");
+                .hasMessage("예식 시기는 이번 달부터 2032년 12월까지 선택할 수 있어요.");
         assertThatThrownBy(() -> planService.getMine(GROOM)).isInstanceOf(PlanNotFoundException.class);
 
         planService.create(GROOM, request(WeddingDateType.EXACT, LocalDate.of(2027, 10, 9), null));
@@ -191,6 +191,31 @@ class PlanServiceIntegrationTest {
                 "PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.MONTH,
                 null, 2026, 10, null, null)))
                 .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> planService.overwriteMine(GROOM, new PlanRequest(
+                "PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.MONTH,
+                null, 2033, 1, null, null)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("예식 시기는 이번 달부터 2032년 12월까지 선택할 수 있어요.");
+        flushAndClear();
+        assertThat(planService.getMine(GROOM).conditions().weddingDate()).isEqualTo(LocalDate.of(2027, 10, 9));
+    }
+
+    @Test
+    void 예식_시기는_2032년_12월까지_저장할_수_있다() {
+        PlanResponse created = planService.create(
+                GROOM, request(WeddingDateType.EXACT, LocalDate.of(2032, 12, 31), null));
+        assertThat(created.conditions().weddingDate()).isEqualTo(LocalDate.of(2032, 12, 31));
+        flushAndClear();
+
+        planService.overwriteMine(GROOM, new PlanRequest(
+                "PLAN_TEST_REGION", "FROM_150_TO_200", WeddingDateType.MONTH,
+                null, 2032, 12, null, null));
+        flushAndClear();
+        PlanResponse plan = planService.getMine(GROOM);
+
+        assertThat(plan.conditions().weddingYear()).isEqualTo(2032);
+        assertThat(plan.conditions().weddingMonth()).isEqualTo(12);
+        assertThat(plan.conditions().effectiveWeddingDate()).isEqualTo(LocalDate.of(2032, 12, 1));
     }
 
     @Test
