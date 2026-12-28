@@ -44,25 +44,50 @@ class PlanScheduleTest {
     }
 
     @Test
-    void 예식_시기는_이번_달부터_2년_뒤_같은_달까지_고를_수_있다() {
+    void 예식_시기는_이번_달부터_2032년_12월까지_고를_수_있다() {
         // 이번 달이면 이미 지난 날짜도 허용 (E-15 "가까운 날짜도 막지 않음")
         assertThat(exact(LocalDate.of(2026, 11, 1)).effectiveWeddingDate()).isEqualTo(LocalDate.of(2026, 11, 1));
-        assertThat(exact(LocalDate.of(2028, 11, 30)).effectiveWeddingDate()).isEqualTo(LocalDate.of(2028, 11, 30));
+        assertThat(exact(LocalDate.of(2032, 12, 31)).effectiveWeddingDate()).isEqualTo(LocalDate.of(2032, 12, 31));
         assertThat(month(2026, 11).weddingMonth()).isEqualTo(LocalDate.of(2026, 11, 1));
-        assertThat(month(2028, 11).weddingMonth()).isEqualTo(LocalDate.of(2028, 11, 1));
+        assertThat(month(2032, 12).weddingMonth()).isEqualTo(LocalDate.of(2032, 12, 1));
     }
 
     @Test
-    void 이번_달_이전이나_2년_뒤를_넘는_예식_시기는_거절한다() {
+    void 이번_달_이전이나_2032년_12월_이후의_예식_시기는_거절한다() {
         assertThatThrownBy(() -> exact(LocalDate.of(2026, 10, 31)))
                 .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("예식 시기는 이번 달부터 2032년 12월까지 선택할 수 있어요.");
+        assertThatThrownBy(() -> exact(LocalDate.of(2033, 1, 1)))
+                .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(PlanSchedule.OUT_OF_RANGE_MESSAGE);
-        assertThatThrownBy(() -> exact(LocalDate.of(2028, 12, 1)))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> month(2026, 10)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> month(2028, 12)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> month(Integer.MAX_VALUE, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> month(Integer.MIN_VALUE, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> month(2026, 10))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(PlanSchedule.OUT_OF_RANGE_MESSAGE);
+        assertThatThrownBy(() -> month(2033, 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(PlanSchedule.OUT_OF_RANGE_MESSAGE);
+        // 터무니없는 연도도 YearMonth 생성 오류(DateTimeException → 500)가 아니라 범위 밖으로 거절한다
+        assertThatThrownBy(() -> month(Integer.MAX_VALUE, 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(PlanSchedule.OUT_OF_RANGE_MESSAGE);
+        assertThatThrownBy(() -> month(Integer.MIN_VALUE, 1))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(PlanSchedule.OUT_OF_RANGE_MESSAGE);
+    }
+
+    @Test
+    void 마지막_달은_오늘과_상관없이_2032년_12월로_고정이다() {
+        LocalDate lastMonthToday = LocalDate.of(2032, 12, 15);
+
+        assertThat(PlanSchedule.resolve(DatePrecision.MONTH, null, 2032, 12, lastMonthToday, null).weddingMonth())
+                .isEqualTo(LocalDate.of(2032, 12, 1));
+        assertThatThrownBy(() -> PlanSchedule.resolve(DatePrecision.MONTH, null, 2033, 1, lastMonthToday, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(PlanSchedule.OUT_OF_RANGE_MESSAGE);
+        assertThatThrownBy(() -> PlanSchedule.resolve(
+                DatePrecision.EXACT, LocalDate.of(2033, 1, 1), null, null, lastMonthToday, null))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(PlanSchedule.OUT_OF_RANGE_MESSAGE);
     }
 
     private static PlanSchedule exact(LocalDate date) {

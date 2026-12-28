@@ -22,8 +22,9 @@ public record PlanSchedule(
         LocalDate effectiveWeddingDate
 ) {
 
-    static final int SELECTABLE_YEARS = 2;
-    public static final String OUT_OF_RANGE_MESSAGE = "예식 시기는 이번 달부터 2년 뒤까지 선택할 수 있어요.";
+    /** E-15 선택할 수 있는 마지막 달 (화면설계서 11/30 결정, 고정값) */
+    static final YearMonth LAST_SELECTABLE_MONTH = YearMonth.of(2032, 12);
+    public static final String OUT_OF_RANGE_MESSAGE = "예식 시기는 이번 달부터 2032년 12월까지 선택할 수 있어요.";
 
     /**
      * @param previous 기존 계획의 일정. 새 계획이면 null.
@@ -44,7 +45,7 @@ public record PlanSchedule(
             }
             case MONTH -> {
                 // 터무니없는 연도로 YearMonth 생성이 실패(500)하지 않게 먼저 막는다
-                if (Math.abs((long) weddingYear - today.getYear()) > SELECTABLE_YEARS) {
+                if (weddingYear < today.getYear() || weddingYear > LAST_SELECTABLE_MONTH.getYear()) {
                     throw new IllegalArgumentException(OUT_OF_RANGE_MESSAGE);
                 }
                 requireSelectable(YearMonth.of(weddingYear, weddingMonth), today);
@@ -61,12 +62,12 @@ public record PlanSchedule(
     }
 
     /**
-     * E-15 예식 시기 선택 범위: 이번 달 ~ 2년 뒤 같은 달 (양 끝 포함, 월 단위).
+     * E-15 예식 시기 선택 범위: 이번 달 ~ 2032년 12월 (양 끝 포함, 월 단위).
      * 이번 달 안이면 가까운 날짜나 이미 지난 날짜도 막지 않는다.
      */
     static void requireSelectable(YearMonth selected, LocalDate today) {
         YearMonth thisMonth = YearMonth.from(today);
-        if (selected.isBefore(thisMonth) || selected.isAfter(thisMonth.plusYears(SELECTABLE_YEARS))) {
+        if (selected.isBefore(thisMonth) || selected.isAfter(LAST_SELECTABLE_MONTH)) {
             throw new IllegalArgumentException(OUT_OF_RANGE_MESSAGE);
         }
     }
