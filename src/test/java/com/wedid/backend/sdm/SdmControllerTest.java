@@ -86,9 +86,27 @@ class SdmControllerTest {
     }
 
     @Test
-    void 스드메_조합은_로그인해야_볼_수_있다() throws Exception {
-        mockMvc.perform(get("/api/v1/sdm/combinations").param("tier", "STANDARD"))
-                .andExpect(status().isUnauthorized());
+    void 스드메_조합은_비회원도_볼_수_있다() throws Exception {
+        when(sdmService.getCombinations(isNull(), eq("PREMIUM")))
+                .thenReturn(response());
+
+        mockMvc.perform(get("/api/v1/sdm/combinations")
+                        .param("tier", "PREMIUM"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.tier.code").value("PREMIUM"));
+
+        verify(sdmService).getCombinations(null, "PREMIUM");
+    }
+
+    @Test
+    void 비회원이_예산대를_지정하지_않아도_조회할_수_있다() throws Exception {
+        when(sdmService.getCombinations(isNull(), isNull()))
+                .thenReturn(response());
+
+        mockMvc.perform(get("/api/v1/sdm/combinations"))
+                .andExpect(status().isOk());
+
+        verify(sdmService).getCombinations(null, null);
     }
 
     @Test

@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 스드메 예산대 · 조합.
  * <ul>
  *   <li>GET /api/v1/sdm/budget-tiers: 예산대 4구간. 비회원도 조회 가능 (C-01 예산대 변경)</li>
- *   <li>GET /api/v1/sdm/combinations?tier=: 고른 예산대 안 조합 최대 3개. 로그인 필요 (C-01 스드메 후보)</li>
+ *   <li>GET /api/v1/sdm/combinations?tier=: 고른 예산대 안 조합 최대 3개. 비회원도 조회 가능 (C-01 스드메 후보)</li>
  * </ul>
  * 계획의 예산대를 바꾸는 것은 PUT /api/v1/plans/me (D-20: 예산대를 바꾸면 조합과 계획의 예산대가 함께 바뀜).
  */
@@ -37,12 +37,15 @@ public class SdmController {
         return sdmService.getBudgetTiers();
     }
 
-    @Operation(summary = "스드메 조합 조회", description = "예산대에 맞는 실속형, 균형형, 프리미엄형 조합 최대 3개 반환. 로그인 필요")
+    @Operation(summary = "스드메 조합 조회", description = "예산대에 맞는 실속형, 균형형, 프리미엄형 조합 최대 3개 반환. 비회원도 조회 가능")
     @GetMapping("/combinations")
     public SdmCombinationsResponse getCombinations(
             @AuthenticationPrincipal LoginUser loginUser,
             @RequestParam(required = false) String tier
     ) {
-        return sdmService.getCombinations(loginUser.id(), tier);
+        return sdmService.getCombinations(
+                loginUser != null ? loginUser.id() : null,
+                tier
+        );
     }
 }

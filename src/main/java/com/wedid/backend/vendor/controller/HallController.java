@@ -25,7 +25,7 @@ public class HallController {
         this.hallService = hallService;
     }
 
-    @Operation(summary = "예식장 목록 조회", description = "조건에 맞는 예식장 목록 반환. 정보 부족 업체는 별도 목록으로 구분. 로그인 필요")
+    @Operation(summary = "예식장 목록 조회", description = "조건에 맞는 예식장 목록 반환. 정보 부족 업체는 별도 목록으로 구분. 비회원도 조회 가능")
     @GetMapping
     public HallListResponse getHalls(
             @RequestParam String regionCode,

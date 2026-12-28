@@ -273,4 +273,34 @@ class SdmServiceIntegrationTest {
     private static List<Long> vendorIds(Combination combination) {
         return combination.items().stream().map(Item::vendorId).toList();
     }
+
+    @Test
+    void 비회원도_선택한_예산대의_조합을_조회할_수_있다() {
+        SdmCombinationsResponse response =
+                sdmService.getCombinations(null, "PREMIUM");
+
+        assertThat(response.tier().code()).isEqualTo("PREMIUM");
+        assertThat(response.unavailableReason()).isNull();
+        assertThat(response.combinations()).isNotEmpty();
+    }
+
+    @Test
+    void 비회원이_예산대를_지정하지_않으면_정책_기본값을_쓴다() {
+        SdmCombinationsResponse response =
+                sdmService.getCombinations(null, null);
+
+        assertThat(response.tier().code())
+                .isEqualTo(sdmService.getBudgetTiers().defaultTierCode());
+
+        assertThat(response.unavailableReason()).isNull();
+        assertThat(response.combinations()).isNotEmpty();
+    }
+
+    @Test
+    void 비회원도_존재하지_않는_예산대를_지정하면_예외가_발생한다() {
+        assertThatThrownBy(() ->
+                sdmService.getCombinations(null, "GOLD"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("GOLD");
+    }
 }

@@ -130,11 +130,18 @@ public class SdmService {
                     .findFirst()
                     .orElseThrow(() -> new IllegalArgumentException("스드메 예산대를 찾을 수 없어요: " + tierCode));
         }
+
+        // 비회원이 예산대를 지정하지 않으면 정책 기본 예산대 사용
+        if (userId == null) {
+            return policyResolver.band(policy, null, null);
+        }
+
         String planBandCode = planMemberRepository.findByUserId(userId)
                 .flatMap(member -> planRepository.findByIdAndStatus(member.getPlanId(), Plan.Status.ACTIVE))
                 .flatMap(plan -> bandRepository.findById(plan.getSelectedBandId()))
                 .map(SdmBudgetBand::getCode)
                 .orElse(null);
+
         // 계획의 예산대가 이전 정책 버전 것이어도 같은 코드의 현재 정책 예산대를 쓴다
         return policyResolver.band(policy, planBandCode, null);
     }
