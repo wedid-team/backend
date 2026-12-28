@@ -117,9 +117,14 @@ class AuthSecurityTest {
     }
 
     @Test
-    void 예식장_후보_목록과_상세는_로그인이_필요하다() throws Exception {
+    void 예식장_후보_목록은_비회원도_접근할_수_있다() throws Exception {
+        // HallController가 로드되지 않으므로 404이면 보안 필터를 통과한 것
         mockMvc.perform(get("/api/v1/halls"))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void 예식장_상세와_비교와_시세는_로그인이_필요하다() throws Exception {
         mockMvc.perform(get("/api/v1/halls/1"))
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/halls/compare"))
