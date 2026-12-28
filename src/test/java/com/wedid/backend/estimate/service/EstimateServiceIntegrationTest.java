@@ -31,7 +31,6 @@ class EstimateServiceIntegrationTest {
                 null,
                 null,
                 null,
-                null,
                 null
         );
 
@@ -152,7 +151,6 @@ class EstimateServiceIntegrationTest {
                 "SEOUL_GANGNAM",
                 "FROM_150_TO_200",
                 EstimateRequest.WeddingDateType.UNDECIDED,
-                null,
                 null,
                 null,
                 null,

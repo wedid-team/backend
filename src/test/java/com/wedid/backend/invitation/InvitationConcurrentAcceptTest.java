@@ -289,6 +289,6 @@ class InvitationConcurrentAcceptTest {
     private static PlanRequest request() {
         return new PlanRequest(
                 "INVITATION_CONCURRENCY_REGION", "FROM_150_TO_200", WeddingDateType.EXACT,
-                LocalDate.of(2027, 10, 9), null, null, null, List.of(), null);
+                LocalDate.of(2027, 10, 9), null, null, null, null);
     }
 }

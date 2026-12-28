@@ -66,8 +66,7 @@ public class PlanEstimateRecorder {
                 schedule.calculationDate(),
                 null,
                 null,
-                request.budget(),
-                conditions.preferredMoods()
+                request.budget()
         );
         Optional<HallCostEstimate> hall = estimateService.calculateHallCostEstimate(hallRequest);
 
@@ -114,7 +113,6 @@ public class PlanEstimateRecorder {
         input.put("estimatedDate", schedule.isEstimatedDate());
         input.put("dayTimeBasis", "SATURDAY_DAYTIME");
         input.put("budget", conditions.budgetAmount());
-        input.put("moods", conditions.preferredMoods());
         input.put("sdmBandCode", band.getCode());
         return input;
     }

@@ -43,8 +43,7 @@ public record PlanResponse(
             Integer weddingMonth,
             LocalDate effectiveWeddingDate,
             boolean estimatedDate,
-            BigDecimal budget,
-            List<String> moods
+            BigDecimal budget
     ) {
     }
 

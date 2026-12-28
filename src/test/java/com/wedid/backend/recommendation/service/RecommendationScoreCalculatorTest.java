@@ -1,9 +1,6 @@
-
 package com.wedid.backend.recommendation.service;
 
 import org.junit.jupiter.api.Test;
-
-import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -12,72 +9,35 @@ class RecommendationScoreCalculatorTest {
     private final RecommendationScoreCalculator calculator =
             new RecommendationScoreCalculator();
 
-    @Test
-    void matchingMoodShouldReturn25() {
-        int score = calculator.calculateMoodScore(
-                Set.of("BRIGHT"),
-                Set.of("BRIGHT", "CLASSIC")
-        );
-
-        assertEquals(25, score);
-    }
+    // ==================================================
+    // 1. 예산 적합도 (최대 50점)
+    // ==================================================
 
     @Test
-    void missingHallMoodShouldReturn8() {
-        int score = calculator.calculateMoodScore(
-                Set.of("BRIGHT"),
-                Set.of()
-        );
-
-        assertEquals(8, score);
-    }
-
-    @Test
-    void mismatchedMoodShouldReturn0() {
-        int score = calculator.calculateMoodScore(
-                Set.of("BRIGHT"),
-                Set.of("GRAND")
-        );
-
-        assertEquals(0, score);
-    }
-
-    @Test
-    void noPreferenceShouldExcludeMoodScoring() {
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> calculator.calculateMoodScore(
-                        Set.of(),
-                        Set.of("BRIGHT")
-                )
-        );
-    }
-
-    @Test
-    void fullyAffordableBudgetShouldReturn40() {
+    void fullyAffordableBudgetShouldReturn50() {
         double score = calculator.calculateBudgetScore(
                 20_000_000L, 28_000_000L, 30_000_000L
         );
 
-        assertEquals(40.0, score, 0.0001);
+        assertEquals(50.0, score, 0.0001);
     }
 
     @Test
-    void partiallyAffordableBudgetShouldReturn30() {
+    void partiallyAffordableBudgetShouldReturn37Point5() {
         double score = calculator.calculateBudgetScore(
                 25_000_000L, 35_000_000L, 30_000_000L
         );
 
-        assertEquals(30.0, score, 0.0001);
+        assertEquals(37.5, score, 0.0001);
     }
 
     @Test
-    void overBudgetShouldReturn12() {
+    void overBudgetShouldReturn15() {
         double score = calculator.calculateBudgetScore(
                 33_000_000L, 38_000_000L, 30_000_000L
         );
 
-        assertEquals(12.0, score, 0.0001);
+        assertEquals(15.0, score, 0.0001);
     }
 
     @Test
@@ -119,7 +79,7 @@ class RecommendationScoreCalculatorTest {
     @Test
     void equalMinMaxCostShouldBeHandled() {
         assertEquals(
-                40.0,
+                50.0,
                 calculator.calculateBudgetScore(
                         30_000_000L, 30_000_000L, 30_000_000L
                 ),
@@ -127,24 +87,28 @@ class RecommendationScoreCalculatorTest {
         );
     }
 
+    // ==================================================
+    // 2. 가격 경쟁력 (최대 30점)
+    // ==================================================
+
     @Test
-    void cheapestHallShouldReturn25() {
+    void cheapestHallShouldReturn30() {
         double score = calculator.calculatePriceScore(
                 15_000_000L, 15_000_000L,
                 15_000_000.0, 25_000_000.0
         );
 
-        assertEquals(25.0, score, 0.0001);
+        assertEquals(30.0, score, 0.0001);
     }
 
     @Test
-    void middlePricedHallShouldReturn12Point5() {
+    void middlePricedHallShouldReturn15() {
         double score = calculator.calculatePriceScore(
                 20_000_000L, 20_000_000L,
                 15_000_000.0, 25_000_000.0
         );
 
-        assertEquals(12.5, score, 0.0001);
+        assertEquals(15.0, score, 0.0001);
     }
 
     @Test
@@ -158,23 +122,23 @@ class RecommendationScoreCalculatorTest {
     }
 
     @Test
-    void nearlyEqualPricesShouldReturn25() {
+    void nearlyEqualPricesShouldReturn30() {
         double score = calculator.calculatePriceScore(
                 20_000_000L, 20_000_000L,
                 20_000_000.0, 20_100_000.0
         );
 
-        assertEquals(25.0, score, 0.0001);
+        assertEquals(30.0, score, 0.0001);
     }
 
     @Test
-    void equalPricesShouldReturn25() {
+    void equalPricesShouldReturn30() {
         double score = calculator.calculatePriceScore(
                 20_000_000L, 20_000_000L,
                 20_000_000.0, 20_000_000.0
         );
 
-        assertEquals(25.0, score, 0.0001);
+        assertEquals(30.0, score, 0.0001);
     }
 
     @Test
@@ -197,40 +161,44 @@ class RecommendationScoreCalculatorTest {
         );
     }
 
+    // ==================================================
+    // 3. 규모 적합도 (최대 20점)
+    // ==================================================
+
     @Test
-    void suitableGuestSizeShouldReturn10() {
+    void suitableGuestSizeShouldReturn20() {
         double score = calculator.calculateSizeScore(
                 100, 150, 100
         );
 
-        assertEquals(10.0, score, 0.0001);
+        assertEquals(20.0, score, 0.0001);
     }
 
     @Test
-    void equalGuestMidAndGuaranteeShouldReturn10() {
+    void equalGuestMidAndGuaranteeShouldReturn20() {
         double score = calculator.calculateSizeScore(
                 100, 150, 125
         );
 
-        assertEquals(10.0, score, 0.0001);
+        assertEquals(20.0, score, 0.0001);
     }
 
     @Test
-    void higherGuaranteeShouldReturn6Point25() {
+    void higherGuaranteeShouldReturn12Point5() {
         double score = calculator.calculateSizeScore(
                 100, 150, 200
         );
 
-        assertEquals(6.25, score, 0.0001);
+        assertEquals(12.5, score, 0.0001);
     }
 
     @Test
-    void zeroGuaranteeShouldReturn10() {
+    void zeroGuaranteeShouldReturn20() {
         double score = calculator.calculateSizeScore(
                 100, 150, 0
         );
 
-        assertEquals(10.0, score, 0.0001);
+        assertEquals(20.0, score, 0.0001);
     }
 
     @Test
@@ -240,7 +208,7 @@ class RecommendationScoreCalculatorTest {
                 150, 200, 250
         );
 
-        assertEquals(7.0, score, 0.0001);
+        assertEquals(14.0, score, 0.0001);
     }
 
     @Test
@@ -250,7 +218,7 @@ class RecommendationScoreCalculatorTest {
                 300, 400, 400
         );
 
-        assertEquals(8.75, score, 0.0001);
+        assertEquals(17.5, score, 0.0001);
     }
 
     @Test
@@ -280,74 +248,127 @@ class RecommendationScoreCalculatorTest {
         );
     }
 
+    // ==================================================
+    // 4. 총점 계산 및 가중치 재분배
+    // ==================================================
+
     @Test
     void allScoresShouldSumTo100() {
         double score = calculator.calculateTotalScore(
-                40.0, 25, 25.0, 10.0
+                50.0, 30.0, 20.0
         );
 
         assertEquals(100.0, score, 0.0001);
     }
 
     @Test
-    void missingBudgetShouldRedistributeWeights() {
+    void partialScoresShouldSumCorrectly() {
         double score = calculator.calculateTotalScore(
-                null, 25, 20.0, 10.0
+                37.5, 15.0, 12.5
         );
 
-        assertEquals(91.6667, score, 0.0001);
+        assertEquals(65.0, score, 0.0001);
     }
 
     @Test
-    void missingMoodShouldRedistributeWeights() {
+    void missingBudgetShouldRedistributeWeights() {
         double score = calculator.calculateTotalScore(
-                30.0, null, 20.0, 10.0
+                null, 20.0, 20.0
         );
 
         assertEquals(80.0, score, 0.0001);
     }
 
     @Test
-    void missingBudgetAndMoodShouldRedistributeWeights() {
+    void missingBudgetWithFullRemainingScoresShouldReturn100() {
         double score = calculator.calculateTotalScore(
-                null, null, 20.0, 10.0
-        );
-
-        assertEquals(85.7143, score, 0.0001);
-    }
-
-    @Test
-    void singleCandidateShouldExcludePriceScore() {
-        double score = calculator.calculateTotalScore(
-                40.0, 25, null, 10.0
+                null, 30.0, 20.0
         );
 
         assertEquals(100.0, score, 0.0001);
     }
 
     @Test
+    void singleCandidateShouldExcludePriceScore() {
+        double score = calculator.calculateTotalScore(
+                50.0, null, 20.0
+        );
+
+        assertEquals(100.0, score, 0.0001);
+    }
+
+    @Test
+    void missingSizeShouldRedistributeWeights() {
+        double score = calculator.calculateTotalScore(
+                40.0, 20.0, null
+        );
+
+        assertEquals(75.0, score, 0.0001);
+    }
+
+    @Test
+    void onlyBudgetScoreShouldBeNormalized() {
+        double score = calculator.calculateTotalScore(
+                25.0, null, null
+        );
+
+        assertEquals(50.0, score, 0.0001);
+    }
+
+    @Test
+    void onlyPriceScoreShouldBeNormalized() {
+        double score = calculator.calculateTotalScore(
+                null, 15.0, null
+        );
+
+        assertEquals(50.0, score, 0.0001);
+    }
+
+    @Test
+    void onlySizeScoreShouldBeNormalized() {
+        double score = calculator.calculateTotalScore(
+                null, null, 10.0
+        );
+
+        assertEquals(50.0, score, 0.0001);
+    }
+
+    @Test
+    void zeroScoreShouldNotBeExcluded() {
+        double score = calculator.calculateTotalScore(
+                0.0, 30.0, 20.0
+        );
+
+        assertEquals(50.0, score, 0.0001);
+    }
+
+    @Test
+    void allZeroScoresShouldReturn0() {
+        double score = calculator.calculateTotalScore(
+                0.0, 0.0, 0.0
+        );
+
+        assertEquals(0.0, score, 0.0001);
+    }
+
+    @Test
     void allScoresMissingShouldThrowException() {
         assertThrows(IllegalArgumentException.class, () ->
                 calculator.calculateTotalScore(
-                        null, null, null, null
+                        null, null, null
                 )
         );
     }
+
+    // ==================================================
+    // 5. 잘못된 점수 입력 검증
+    // ==================================================
 
     @Test
     void invalidBudgetScoreShouldThrowException() {
         assertThrows(IllegalArgumentException.class, () ->
                 calculator.calculateTotalScore(
-                        45.0, 25, 20.0, 10.0
-                )
-        );
-    }
-
-    @Test
-    void invalidMoodScoreShouldThrowException() {
-        assertThrows(IllegalArgumentException.class, () ->
-                calculator.calculateTotalScore(
-                        30.0, 30, 20.0, 10.0
+                        55.0, 20.0, 10.0
                 )
         );
     }
@@ -356,7 +377,7 @@ class RecommendationScoreCalculatorTest {
     void invalidPriceScoreShouldThrowException() {
         assertThrows(IllegalArgumentException.class, () ->
                 calculator.calculateTotalScore(
-                        30.0, 25, 30.0, 10.0
+                        30.0, 35.0, 10.0
                 )
         );
     }
@@ -365,12 +386,35 @@ class RecommendationScoreCalculatorTest {
     void invalidSizeScoreShouldThrowException() {
         assertThrows(IllegalArgumentException.class, () ->
                 calculator.calculateTotalScore(
-                        30.0, 25, 20.0, 15.0
+                        30.0, 20.0, 25.0
                 )
         );
     }
 
+    @Test
+    void negativeScoreShouldThrowException() {
+        assertThrows(IllegalArgumentException.class, () ->
+                calculator.calculateTotalScore(
+                        -1.0, 20.0, 10.0
+                )
+        );
+    }
 
+    @Test
+    void nanScoreShouldThrowException() {
+        assertThrows(IllegalArgumentException.class, () ->
+                calculator.calculateTotalScore(
+                        Double.NaN, 20.0, 10.0
+                )
+        );
+    }
 
-
+    @Test
+    void infiniteScoreShouldThrowException() {
+        assertThrows(IllegalArgumentException.class, () ->
+                calculator.calculateTotalScore(
+                        30.0, Double.POSITIVE_INFINITY, 10.0
+                )
+        );
+    }
 }
