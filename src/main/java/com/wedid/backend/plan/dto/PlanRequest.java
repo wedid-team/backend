@@ -3,6 +3,7 @@ package com.wedid.backend.plan.dto;
 import com.wedid.backend.estimate.dto.EstimateRequest;
 import com.wedid.backend.estimate.dto.EstimateRequest.WeddingDateType;
 import com.wedid.backend.estimate.region.KnownRegion;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -18,6 +19,18 @@ import java.util.Set;
  * @param sdmBandCode 스드메 예산대. 생략하면 새 계획은 정책 기본값,
  *                    기존 계획은 지금 예산대를 유지
  */
+// 요청 전체 예시: MONTH일 때 weddingDate를 같이 보내면 400이라 넣지 않는다
+@Schema(example = """
+        {
+          "regionCode": "SEOUL_GANGNAM",
+          "guestRangeCode": "FROM_150_TO_200",
+          "weddingDateType": "MONTH",
+          "weddingYear": 2027,
+          "weddingMonth": 10,
+          "budget": 30000000,
+          "sdmBandCode": "STANDARD"
+        }
+        """)
 public record PlanRequest(
         @NotBlank
         @KnownRegion
@@ -54,16 +67,19 @@ public record PlanRequest(
         );
     }
 
+    @Schema(hidden = true)
     @AssertTrue(message = "올바른 하객 수를 선택해주세요.")
     public boolean isValidGuestRange() {
         return toEstimateConditions().isValidGuestRange();
     }
 
+    @Schema(hidden = true)
     @AssertTrue(message = "예식 시기 입력을 확인해주세요.")
     public boolean isValidWeddingDate() {
         return toEstimateConditions().isValidWeddingDate();
     }
 
+    @Schema(hidden = true)
     @AssertTrue(message = "예산은 100만 원 이상, 만 원 단위로 9자리까지 입력해 주세요")
     public boolean isValidBudget() {
         return budget == null
@@ -72,6 +88,7 @@ public record PlanRequest(
                 && budget % BUDGET_UNIT == 0);
     }
 
+    @Schema(hidden = true)
     @AssertTrue(message = "올바른 스드메 예산대를 선택해주세요.")
     public boolean isValidSdmBandCode() {
         return sdmBandCode == null
