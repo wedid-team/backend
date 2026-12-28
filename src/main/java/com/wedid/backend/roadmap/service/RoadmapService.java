@@ -20,6 +20,7 @@ import com.wedid.backend.user.repository.OAuthAccountRepository;
 import com.wedid.backend.user.repository.UserRepository;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
+import com.wedid.backend.roadmap.dto.TodoCreateRequest;
 import com.wedid.backend.roadmap.dto.TodoResponse;
 import com.wedid.backend.roadmap.dto.TodoUpdateRequest;
 import com.wedid.backend.roadmap.entity.PlanStep;
@@ -43,6 +44,7 @@ import java.util.HashMap;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -50,7 +52,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 로드맵 진행: 할 일 체크 · 담당, 실제 계약 금액, 단계 완료, 남은 예산 판정.
+ * 로드맵 진행: 할 일 추가 · 삭제 · 체크 · 담당, 실제 계약 금액, 단계 완료, 남은 예산 판정.
  * <ul>
  *   <li>계획을 만든 사람과 합류한 짝꿍 모두 같은 계획을 고친다. 내 계획에 없는 단계 · 할 일은 404.</li>
  *   <li>고칠 때는 계획 행을 잠가 저장한 순서대로 마지막 수정이 남게 한다(P-04). 충돌 안내는 없다.</li>
@@ -153,17 +155,28 @@ public class RoadmapService {
         );
     }
 
+    /**
+     * 단계별 할 일. 기본 할 일(템플릿 순서)을 먼저, 직접 추가한 할 일은 그 뒤에 추가한 순서대로 둔다.
+     * 직접 추가한 할 일은 템플릿이 없어(todo_template_id NULL) 템플릿 조회에서 뺀다.
+     */
     private Map<UUID, List<TodoResponse>> todosByStep(List<PlanStep> steps, UUID viewerId, List<PlanMember> members) {
         List<PlanTodo> todos = planTodoRepository.findByPlanStepIdIn(steps.stream().map(PlanStep::getId).toList());
         Map<Long, Integer> sortOrderByTemplate = todoTemplateRepository
-                .findAllById(todos.stream().map(PlanTodo::getTodoTemplateId).distinct().toList())
+                .findAllById(todos.stream().map(PlanTodo::getTodoTemplateId).filter(Objects::nonNull).distinct().toList())
                 .stream()
                 .collect(Collectors.toMap(TodoTemplate::getId, TodoTemplate::getSortOrder));
 
+        Comparator<PlanTodo> templateOrder = Comparator
+                .comparing((PlanTodo todo) -> sortOrderByTemplate.getOrDefault(todo.getTodoTemplateId(), Integer.MAX_VALUE))
+                .thenComparing(PlanTodo::getTitleSnapshot);
+        Comparator<PlanTodo> addedOrder = Comparator
+                .comparing(PlanTodo::getCreatedAt)
+                .thenComparing(PlanTodo::getId);
+
         return todos.stream()
                 .sorted(Comparator
-                        .comparing((PlanTodo todo) -> sortOrderByTemplate.getOrDefault(todo.getTodoTemplateId(), Integer.MAX_VALUE))
-                        .thenComparing(PlanTodo::getTitleSnapshot))
+                        .comparing(PlanTodo::isCustom)
+                        .thenComparing((a, b) -> a.isCustom() ? addedOrder.compare(a, b) : templateOrder.compare(a, b)))
                 .collect(Collectors.groupingBy(
                         PlanTodo::getPlanStepId,
                         Collectors.mapping(todo -> toTodoResponse(todo, viewerId, members), Collectors.toList())));
@@ -259,6 +272,29 @@ public class RoadmapService {
             todo.markCompleted(request.completed(), userId, now);
         }
         return toTodoResponse(todo, userId, members);
+    }
+
+    /** 할 일 직접 추가. 담당을 보내지 않으면 추가한 사람(ME)이 맡는다. 담당 규칙은 updateTodo와 같다. */
+    @Transactional
+    public TodoResponse createTodo(UUID userId, TodoCreateRequest request) {
+        Plan plan = myPlan(userId, true);
+        PlanStep step = myStep(plan, request.stepId());
+        List<PlanMember> members = planMemberRepository.findByPlanId(plan.getId());
+        OffsetDateTime now = OffsetDateTime.now(clock);
+
+        PlanTodo todo = PlanTodo.createCustom(step.getId(), request.normalizedTitle(), userId, now);
+        assign(todo, request.assignee() == null ? "ME" : request.assignee(), userId, members, now);
+        planTodoRepository.save(todo);
+        return toTodoResponse(todo, userId, members);
+    }
+
+    /** 할 일 삭제. 기본 할 일과 직접 추가한 할 일 모두 지울 수 있다. */
+    @Transactional
+    public void deleteTodo(UUID userId, UUID taskId) {
+        Plan plan = myPlan(userId, true);
+        PlanTodo todo = planTodoRepository.findByIdAndPlanId(taskId, plan.getId())
+                .orElseThrow(RoadmapItemNotFoundException::todo);
+        planTodoRepository.delete(todo);
     }
 
     /**

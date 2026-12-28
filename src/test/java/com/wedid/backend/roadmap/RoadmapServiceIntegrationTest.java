@@ -13,6 +13,7 @@ import com.wedid.backend.roadmap.dto.BudgetStatusResponse;
 import com.wedid.backend.roadmap.dto.BudgetStatusResponse.SkipReason;
 import com.wedid.backend.roadmap.dto.BudgetStatusResponse.Verdict;
 import com.wedid.backend.roadmap.dto.RoadmapStepResponse;
+import com.wedid.backend.roadmap.dto.TodoCreateRequest;
 import com.wedid.backend.roadmap.dto.TodoResponse;
 import com.wedid.backend.roadmap.dto.TodoUpdateRequest;
 import com.wedid.backend.roadmap.service.RoadmapItemNotFoundException;
@@ -68,11 +69,35 @@ class RoadmapServiceIntegrationTest {
 
     static final Instant NOW = Instant.parse("2026-11-24T03:00:00Z");
 
+    /** 직접 추가한 할 일의 추가 순서를 보려고 시각을 옮길 수 있게 한다. 테스트마다 NOW로 되돌린다. */
+    static final class MutableClock extends Clock {
+        private Instant instant = NOW;
+
+        void set(Instant instant) {
+            this.instant = instant;
+        }
+
+        @Override
+        public java.time.ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            return Clock.fixed(instant, zone);
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
+    }
+
     @TestConfiguration
     static class TestConfig {
         @Bean
-        Clock clock() {
-            return Clock.fixed(NOW, ZoneOffset.UTC);
+        MutableClock clock() {
+            return new MutableClock();
         }
 
         @Bean
@@ -93,6 +118,9 @@ class RoadmapServiceIntegrationTest {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private MutableClock clock;
+
     @MockitoBean
     private EstimateService estimateService;
 
@@ -100,6 +128,7 @@ class RoadmapServiceIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        clock.set(NOW);
         hallEstimateReturns("20000000", "30000000");
         plan = planService.create(GROOM, request(30_000_000L));
         flushAndClear();
@@ -203,6 +232,136 @@ class RoadmapServiceIntegrationTest {
                 .isInstanceOf(PlanNotFoundException.class);
         assertThatThrownBy(() -> roadmapService.updateStepCompletion(BRIDE, stepOf("VENUE_CONTRACT"), true))
                 .isInstanceOf(PlanNotFoundException.class);
+        assertThatThrownBy(() -> roadmapService.createTodo(BRIDE, newTodo("VENUE_CONTRACT", "할 일", null)))
+                .isInstanceOf(PlanNotFoundException.class);
+        assertThatThrownBy(() -> roadmapService.deleteTodo(BRIDE, todoOf("VENUE_CONTRACT")))
+                .isInstanceOf(PlanNotFoundException.class);
+    }
+
+    // ---- 할 일 추가 · 삭제 ----
+
+    @Test
+    void 할_일을_직접_추가하면_템플릿_없이_저장하고_담당을_생략하면_추가한_사람이_맡는다() {
+        TodoResponse created = roadmapService.createTodo(
+                GROOM, newTodo("VENUE_CONTRACT", "  웨딩홀 투어 일정 잡기  ", null));
+        flushAndClear();
+
+        assertThat(created.stepId()).isEqualTo(stepOf("VENUE_CONTRACT"));
+        assertThat(created.title()).isEqualTo("웨딩홀 투어 일정 잡기");
+        assertThat(created.completed()).isFalse();
+        assertThat(created.assignee()).isEqualTo("ME");
+        assertThat(created.assignedUserId()).isEqualTo(GROOM);
+        assertThat(created.updatedBy()).isEqualTo(GROOM);
+        assertThat(todoRow(created.taskId()))
+                .containsEntry("todo_template_id", null)
+                .containsEntry("title_snapshot", "웨딩홀 투어 일정 잡기")
+                .containsEntry("assignment_kind", "USER")
+                .containsEntry("assigned_user_id", GROOM);
+        assertThat(todoRow(created.taskId()).get("created_at")).isNotNull();
+
+        // 30자 제목은 그대로 저장한다
+        String thirty = "가".repeat(30);
+        TodoResponse longest = roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", thirty, "BOTH"));
+        flushAndClear();
+        assertThat(longest.title()).isEqualTo(thirty);
+        assertThat(longest.assignee()).isEqualTo("BOTH");
+        assertThat(todoRow(longest.taskId())).containsEntry("title_snapshot", thirty);
+    }
+
+    @Test
+    void 짝꿍이_없으면_직접_추가하는_할_일도_짝꿍에게_맡길_수_없다() {
+        assertThatThrownBy(() -> roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", "할 일", "PARTNER")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("연결된 짝꿍이 없어요");
+        flushAndClear();
+        assertThat(customTodoCount("VENUE_CONTRACT")).isZero();
+    }
+
+    @Test
+    void 다른_계획의_단계에는_추가하지_못하고_할_일은_지우지_못한다() {
+        UUID taskId = todoOf("VENUE_CONTRACT");
+        planService.create(STRANGER, request(30_000_000L));
+        flushAndClear();
+
+        assertThatThrownBy(() -> roadmapService.createTodo(STRANGER, newTodo("VENUE_CONTRACT", "할 일", null)))
+                .isInstanceOf(RoadmapItemNotFoundException.class)
+                .hasMessage("로드맵 단계를 찾을 수 없어요.");
+        assertThatThrownBy(() -> roadmapService.deleteTodo(STRANGER, taskId))
+                .isInstanceOf(RoadmapItemNotFoundException.class)
+                .hasMessage("할 일을 찾을 수 없어요.");
+        flushAndClear();
+        assertThat(customTodoCount("VENUE_CONTRACT")).isZero();
+        assertThat(todoRow(taskId)).containsEntry("id", taskId);
+    }
+
+    @Test
+    void 기본_할_일과_직접_추가한_할_일을_지우면_로드맵에서_사라진다() {
+        UUID basicId = todoOf("VENUE_CONTRACT");
+        UUID customId = roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", "직접 추가", null)).taskId();
+        flushAndClear();
+
+        roadmapService.deleteTodo(GROOM, basicId);
+        roadmapService.deleteTodo(GROOM, customId);
+        flushAndClear();
+
+        assertThat(roadmapTodos(GROOM, "VENUE_CONTRACT")).extracting(TodoResponse::taskId)
+                .doesNotContain(basicId, customId);
+        assertThat(jdbc.queryForObject("select count(*) from plan_todos where id in (?, ?)",
+                Integer.class, basicId, customId)).isZero();
+        // 지운 할 일은 다시 찾지 않는다
+        assertThatThrownBy(() -> roadmapService.deleteTodo(GROOM, customId))
+                .isInstanceOf(RoadmapItemNotFoundException.class);
+    }
+
+    @Test
+    void 직접_추가한_할_일은_기본_할_일_뒤에_추가한_순서대로_보인다() {
+        // 제목 순(가 · 나 · 다)과 다르게 추가한다. 첫 할 일은 기본 할 일보다 이른 시각이어도 기본 할 일 뒤에 둔다
+        clock.set(NOW.minusSeconds(60));
+        roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", "다 항목", null));
+        clock.set(NOW.plusSeconds(1));
+        roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", "가 항목", null));
+        clock.set(NOW.plusSeconds(2));
+        roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", "나 항목", null));
+        flushAndClear();
+
+        List<UUID> basicIds = jdbc.queryForList(
+                "select id from plan_todos where plan_step_id = ? and todo_template_id is not null",
+                UUID.class, stepOf("VENUE_CONTRACT"));
+        List<TodoResponse> todos = roadmapTodos(GROOM, "VENUE_CONTRACT");
+
+        assertThat(basicIds).isNotEmpty();
+        assertThat(todos).hasSize(basicIds.size() + 3);
+        assertThat(todos.subList(0, basicIds.size())).extracting(TodoResponse::taskId)
+                .containsExactlyInAnyOrderElementsOf(basicIds);
+        assertThat(todos.subList(basicIds.size(), todos.size())).extracting(TodoResponse::title)
+                .containsExactly("다 항목", "가 항목", "나 항목");
+    }
+
+    @Test
+    void 짝꿍도_할_일을_추가하고_지울_수_있다() {
+        joinBride();
+        UUID groomsCustomId = roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", "신랑이 추가", null)).taskId();
+        flushAndClear();
+
+        TodoResponse byBride = roadmapService.createTodo(BRIDE, newTodo("VENUE_CONTRACT", "신부가 추가", "PARTNER"));
+        flushAndClear();
+        assertThat(byBride.assignee()).isEqualTo("PARTNER");
+        assertThat(byBride.assignedUserId()).isEqualTo(GROOM);
+        assertThat(byBride.updatedBy()).isEqualTo(BRIDE);
+        // 신랑이 보면 신랑 담당
+        assertThat(roadmapTodos(GROOM, "VENUE_CONTRACT"))
+                .filteredOn(todo -> todo.taskId().equals(byBride.taskId()))
+                .singleElement()
+                .extracting(TodoResponse::assignee).isEqualTo("ME");
+
+        UUID basicId = todoOf("VENUE_CONTRACT");
+        roadmapService.deleteTodo(BRIDE, basicId);
+        roadmapService.deleteTodo(BRIDE, groomsCustomId);
+        flushAndClear();
+
+        assertThat(roadmapTodos(GROOM, "VENUE_CONTRACT")).extracting(TodoResponse::taskId)
+                .contains(byBride.taskId())
+                .doesNotContain(basicId, groomsCustomId);
     }
 
     // ---- 실제 계약 금액 · 단계 완료 ----
@@ -424,10 +583,29 @@ class RoadmapServiceIntegrationTest {
         return plan.steps().stream().filter(s -> s.code().equals(code)).findFirst().orElseThrow().stepId();
     }
 
+    /** 단계의 기본 할 일 하나 */
     private UUID todoOf(String stepCode) {
         return jdbc.queryForObject(
-                "select id from plan_todos where plan_step_id = ? order by title_snapshot limit 1",
+                "select id from plan_todos where plan_step_id = ? and todo_template_id is not null"
+                        + " order by title_snapshot limit 1",
                 UUID.class, stepOf(stepCode));
+    }
+
+    private TodoCreateRequest newTodo(String stepCode, String title, String assignee) {
+        return new TodoCreateRequest(stepOf(stepCode), title, assignee);
+    }
+
+    private int customTodoCount(String stepCode) {
+        return jdbc.queryForObject(
+                "select count(*) from plan_todos where plan_step_id = ? and todo_template_id is null",
+                Integer.class, stepOf(stepCode));
+    }
+
+    private List<TodoResponse> roadmapTodos(UUID viewer, String stepCode) {
+        return roadmapService.getRoadmap(viewer).steps().stream()
+                .filter(step -> step.code().equals(stepCode))
+                .findFirst().orElseThrow()
+                .todos();
     }
 
     private Map<String, Object> todoRow(UUID id) {
