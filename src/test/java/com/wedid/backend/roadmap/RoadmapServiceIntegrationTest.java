@@ -44,6 +44,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -458,6 +459,123 @@ class RoadmapServiceIntegrationTest {
                 .containsEntry("actual_amount", new BigDecimal("25000000"));
     }
 
+    // ---- 단계 완료와 할 일 (02-01-E) ----
+
+    @Test
+    void 단계를_완료하면_남은_할_일도_모두_완료하고_이미_완료한_할_일과_담당은_그대로다() {
+        joinBride();
+        UUID venue = stepOf("VENUE_CONTRACT");
+        UUID basicId = todoOf("VENUE_CONTRACT");
+        roadmapService.updateTodo(GROOM, basicId, new TodoUpdateRequest(null, "PARTNER"));
+        UUID bothId = roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", "같이 할 일", "BOTH")).taskId();
+        UUID unassignedId = roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", "담당 없는 일", "UNASSIGNED")).taskId();
+        // 신부가 먼저 끝낸 할 일
+        clock.set(NOW.plusSeconds(60));
+        UUID doneId = roadmapService.createTodo(BRIDE, newTodo("VENUE_CONTRACT", "먼저 끝낸 일", null)).taskId();
+        roadmapService.updateTodo(BRIDE, doneId, new TodoUpdateRequest(true, null));
+        roadmapService.recordContractAmount(GROOM, venue, 25_000_000L);
+        flushAndClear();
+        Map<UUID, TodoResponse> before = byTaskId(roadmapTodos(GROOM, "VENUE_CONTRACT"));
+        List<TodoResponse> otherStepBefore = roadmapTodos(GROOM, "SDM_CONTRACT");
+        assertThat(before).hasSizeGreaterThanOrEqualTo(4);
+        assertThat(otherStepBefore).isNotEmpty().extracting(TodoResponse::completed).containsOnly(false);
+
+        Instant stepCompletedAt = NOW.plusSeconds(120);
+        clock.set(stepCompletedAt);
+        RoadmapStepResponse done = roadmapService.updateStepCompletion(GROOM, venue, true);
+        flushAndClear();
+
+        assertThat(done.completed()).isTrue();
+        List<TodoResponse> after = roadmapTodos(GROOM, "VENUE_CONTRACT");
+        assertThat(after).hasSize(before.size()).extracting(TodoResponse::completed).containsOnly(true);
+        for (TodoResponse todo : after) {
+            TodoResponse old = before.get(todo.taskId());
+            if (old.completed()) {
+                // 이미 완료한 할 일은 완료 시각 · 수정 기록을 바꾸지 않는다
+                assertThat(todo).isEqualTo(old);
+                continue;
+            }
+            // 남은 할 일은 단계를 완료한 사람 · 시각으로 완료하고, 담당은 그대로 둔다
+            assertThat(todo.completedAt().toInstant()).isEqualTo(stepCompletedAt);
+            assertThat(todo.updatedBy()).isEqualTo(GROOM);
+            assertThat(todo.updatedAt().toInstant()).isEqualTo(stepCompletedAt);
+            assertThat(todo.assignee()).isEqualTo(old.assignee());
+            assertThat(todo.assignedUserId()).isEqualTo(old.assignedUserId());
+        }
+        assertThat(before.get(doneId).completed()).isTrue();
+        assertThat(before.get(doneId).updatedBy()).isEqualTo(BRIDE);
+        assertThat(after).extracting(TodoResponse::taskId).contains(basicId, bothId, unassignedId, doneId);
+        assertThat(todoRow(basicId)).containsEntry("is_completed", true)
+                .containsEntry("assignment_kind", "USER").containsEntry("assigned_user_id", BRIDE);
+        assertThat(todoRow(bothId)).containsEntry("assignment_kind", "BOTH").containsEntry("assigned_user_id", null);
+        assertThat(todoRow(unassignedId)).containsEntry("assignment_kind", "UNASSIGNED");
+
+        // 다른 단계의 할 일은 건드리지 않는다
+        assertThat(roadmapTodos(GROOM, "SDM_CONTRACT")).isEqualTo(otherStepBefore);
+    }
+
+    @Test
+    void 단계_완료가_실패하면_할_일도_바뀌지_않는다() {
+        UUID venue = stepOf("VENUE_CONTRACT");
+        roadmapService.createTodo(GROOM, newTodo("VENUE_CONTRACT", "직접 추가", null));
+        flushAndClear();
+        List<TodoResponse> before = roadmapTodos(GROOM, "VENUE_CONTRACT");
+        assertThat(before).hasSizeGreaterThanOrEqualTo(2).extracting(TodoResponse::completed).containsOnly(false);
+
+        // 계약 금액이 없는 예식장 단계
+        clock.set(NOW.plusSeconds(60));
+        assertThatThrownBy(() -> roadmapService.updateStepCompletion(GROOM, venue, true))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("실제 계약 금액을 입력해야 단계를 완료할 수 있어요.");
+        flushAndClear();
+
+        assertThat(stepRow(venue)).containsEntry("completed_at", null);
+        assertThat(roadmapTodos(GROOM, "VENUE_CONTRACT")).isEqualTo(before);
+    }
+
+    @Test
+    void 완료를_취소하면_단계만_되돌리고_할_일은_완료된_채로_둔다() {
+        UUID agreement = stepOf("BUDGET_AGREEMENT");
+        roadmapService.createTodo(GROOM, newTodo("BUDGET_AGREEMENT", "예산 이야기하기", null));
+        roadmapService.createTodo(GROOM, newTodo("BUDGET_AGREEMENT", "양가와 상의하기", "BOTH"));
+        roadmapService.updateStepCompletion(GROOM, agreement, true);
+        flushAndClear();
+        List<TodoResponse> completedTodos = roadmapTodos(GROOM, "BUDGET_AGREEMENT");
+        assertThat(completedTodos).hasSizeGreaterThanOrEqualTo(2).extracting(TodoResponse::completed).containsOnly(true);
+
+        joinBride();
+        clock.set(NOW.plusSeconds(60));
+        RoadmapStepResponse reopened = roadmapService.updateStepCompletion(BRIDE, agreement, false);
+        flushAndClear();
+
+        assertThat(reopened.completed()).isFalse();
+        assertThat(stepRow(agreement)).containsEntry("completed_at", null);
+        // 할 일은 완료 시각 · 수정 기록까지 그대로
+        assertThat(roadmapTodos(GROOM, "BUDGET_AGREEMENT")).isEqualTo(completedTodos);
+    }
+
+    @Test
+    void 이미_완료한_단계를_다시_완료하면_그_뒤에_남은_할_일만_완료한다() {
+        UUID agreement = stepOf("BUDGET_AGREEMENT");
+        UUID first = roadmapService.createTodo(GROOM, newTodo("BUDGET_AGREEMENT", "처음 할 일", null)).taskId();
+        roadmapService.updateStepCompletion(GROOM, agreement, true);
+        // 완료한 단계에 나중에 추가한 할 일
+        UUID added = roadmapService.createTodo(GROOM, newTodo("BUDGET_AGREEMENT", "완료 뒤에 추가", null)).taskId();
+        flushAndClear();
+        assertThat(todoRow(added)).containsEntry("is_completed", false);
+        Map<String, Object> firstBefore = todoRow(first);
+
+        joinBride();
+        clock.set(NOW.plusSeconds(60));
+        RoadmapStepResponse again = roadmapService.updateStepCompletion(BRIDE, agreement, true);
+        flushAndClear();
+
+        // 단계는 처음 완료 기록을 유지하고, 남아 있던 할 일만 완료한다
+        assertThat(again.completedBy()).isEqualTo(GROOM);
+        assertThat(todoRow(added)).containsEntry("is_completed", true).containsEntry("updated_by", BRIDE);
+        assertThat(todoRow(first)).isEqualTo(firstBefore);
+    }
+
     // ---- 남은 예산 ----
 
     @Test
@@ -606,6 +724,10 @@ class RoadmapServiceIntegrationTest {
                 .filter(step -> step.code().equals(stepCode))
                 .findFirst().orElseThrow()
                 .todos();
+    }
+
+    private static Map<UUID, TodoResponse> byTaskId(List<TodoResponse> todos) {
+        return todos.stream().collect(Collectors.toMap(TodoResponse::taskId, todo -> todo));
     }
 
     private Map<String, Object> todoRow(UUID id) {

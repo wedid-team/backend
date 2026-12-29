@@ -298,8 +298,13 @@ public class RoadmapService {
     }
 
     /**
-     * 단계 완료 · 완료 취소. 완료를 취소해도 실제 계약 금액은 남기고,
-     * 예상 비용은 계획의 현재 계산 결과로 맞춘다(다시 미완료 단계가 되므로).
+     * 단계 완료 · 완료 취소.
+     * <ul>
+     *   <li>완료하면 그 단계의 남은 할 일도 모두 완료한다(02-01-E). 이미 완료한 할 일의 완료 시각 · 수정 기록과 담당은 그대로 둔다.
+     *       단계 완료가 실패하면(계약 금액이 없는 금액 단계 등) 할 일도 바꾸지 않는다.</li>
+     *   <li>완료를 취소하면 단계만 되돌리고 할 일은 완료된 채로 둔다. 실제 계약 금액은 남기고,
+     *       예상 비용은 계획의 현재 계산 결과로 맞춘다(다시 미완료 단계가 되므로).</li>
+     * </ul>
      */
     @Transactional
     public RoadmapStepResponse updateStepCompletion(UUID userId, UUID stepId, boolean completed) {
@@ -309,7 +314,10 @@ public class RoadmapService {
         OffsetDateTime now = OffsetDateTime.now(clock);
 
         if (completed) {
+            // 단계 완료 검증이 먼저다. 실패하면 할 일까지 오지 않는다
             step.complete(template, userId, now);
+            planTodoRepository.findByPlanStepIdIn(List.of(step.getId()))
+                    .forEach(todo -> todo.markCompleted(true, userId, now));
         } else {
             EstimateRun currentEstimate = Optional.ofNullable(plan.getCurrentEstimateId())
                     .flatMap(estimateRunRepository::findById)

@@ -35,7 +35,7 @@ import java.util.UUID;
  *   <li>POST /api/v1/plans/me/tasks: 할 일 직접 추가</li>
  *   <li>DELETE /api/v1/plans/me/tasks/{taskId}: 할 일 삭제 (기본 · 직접 추가 모두)</li>
  *   <li>PATCH /api/v1/plans/me/tasks/{taskId}: 할 일 완료 · 미완료, 담당 변경</li>
- *   <li>PATCH /api/v1/plans/me/roadmap/steps/{stepId}: 단계 완료 · 완료 취소</li>
+ *   <li>PATCH /api/v1/plans/me/roadmap/steps/{stepId}: 단계 완료 · 완료 취소 (완료 시 남은 할 일도 완료)</li>
  *   <li>PUT /api/v1/plans/me/contracts/{stepId}: 예식장 · 스드메 실제 계약 금액 입력 · 수정</li>
  *   <li>GET /api/v1/plans/me/budget-status: 남은 예산 판정</li>
  * </ul>
@@ -87,7 +87,7 @@ public class RoadmapController {
         return roadmapService.updateTodo(loginUser.id(), taskId, request);
     }
 
-    @Operation(summary = "단계 완료 처리", description = "단계 완료 또는 완료 취소. 예식장, 스드메는 계약 금액 입력 후 완료 가능. 로그인 필요")
+    @Operation(summary = "단계 완료 처리", description = "단계 완료 또는 완료 취소. 단계 완료 시 남은 할 일도 모두 완료. 완료 취소 시 할 일은 그대로. 예식장, 스드메는 계약 금액 입력 후 완료 가능. 로그인 필요")
     @PatchMapping("/roadmap/steps/{stepId}")
     public RoadmapStepResponse updateStepCompletion(
             @AuthenticationPrincipal LoginUser loginUser,
