@@ -6,6 +6,7 @@ import com.wedid.backend.invitation.service.InvitationExpiredException;
 import com.wedid.backend.plan.service.PlanAlreadyExistsException;
 import com.wedid.backend.plan.service.PlanNotFoundException;
 import com.wedid.backend.roadmap.service.RoadmapItemNotFoundException;
+import com.wedid.backend.sdm.service.SdmVendorNotFoundException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -38,6 +39,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(RoadmapItemNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleRoadmapItemNotFound(RoadmapItemNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ErrorResponse(ex.getMessage()));
+    }
+
+    @ExceptionHandler(SdmVendorNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleSdmVendorNotFound(SdmVendorNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(new ErrorResponse(ex.getMessage()));
     }
