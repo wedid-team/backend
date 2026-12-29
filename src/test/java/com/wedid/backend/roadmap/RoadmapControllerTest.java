@@ -14,12 +14,14 @@ import com.wedid.backend.roadmap.controller.RoadmapController;
 import com.wedid.backend.roadmap.dto.BudgetStatusResponse;
 import com.wedid.backend.roadmap.dto.RoadmapResponse;
 import com.wedid.backend.roadmap.dto.RoadmapStepResponse;
+import com.wedid.backend.roadmap.dto.TodoCreateRequest;
 import com.wedid.backend.roadmap.dto.TodoResponse;
 import com.wedid.backend.roadmap.dto.TodoUpdateRequest;
 import com.wedid.backend.roadmap.service.RoadmapItemNotFoundException;
 import com.wedid.backend.roadmap.service.RoadmapService;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
@@ -32,16 +34,21 @@ import java.math.BigDecimal;
 import java.util.List;
 import java.util.UUID;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -98,7 +105,108 @@ class RoadmapControllerTest {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/plans/me/roadmap"))
                 .andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/plans/me/tasks").contentType(MediaType.APPLICATION_JSON)
+                        .content(createBody("할 일")))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/plans/me/tasks/" + ID))
+                .andExpect(status().isUnauthorized());
         verifyNoInteractions(roadmapService);
+    }
+
+    // ---- 할 일 추가 · 삭제 ----
+
+    @Test
+    void 할_일을_추가하면_201과_추가한_할_일을_돌려준다() throws Exception {
+        UUID taskId = UUID.randomUUID();
+        when(roadmapService.createTodo(eq(USER_ID), any())).thenReturn(new TodoResponse(
+                taskId, ID, "웨딩홀 투어 일정 잡기", false, null, "BOTH", null, USER_ID, null));
+
+        mockMvc.perform(post("/api/v1/plans/me/tasks").cookie(loggedIn())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"stepId\":\"" + ID + "\",\"title\":\"웨딩홀 투어 일정 잡기\",\"assignee\":\"BOTH\"}"))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.taskId").value(taskId.toString()))
+                .andExpect(jsonPath("$.stepId").value(ID.toString()))
+                .andExpect(jsonPath("$.title").value("웨딩홀 투어 일정 잡기"))
+                .andExpect(jsonPath("$.assignee").value("BOTH"));
+
+        verify(roadmapService).createTodo(USER_ID, new TodoCreateRequest(ID, "웨딩홀 투어 일정 잡기", "BOTH"));
+    }
+
+    @Test
+    void 할_일_제목은_앞뒤_공백을_빼고_30자까지_받고_담당은_생략할_수_있다() throws Exception {
+        when(roadmapService.createTodo(eq(USER_ID), any())).thenReturn(new TodoResponse(
+                UUID.randomUUID(), ID, "가".repeat(30), false, null, "ME", USER_ID, USER_ID, null));
+        String thirtyWithSpaces = "  " + "가".repeat(30) + "  ";
+
+        mockMvc.perform(post("/api/v1/plans/me/tasks").cookie(loggedIn())
+                        .contentType(MediaType.APPLICATION_JSON).content(createBody(thirtyWithSpaces)))
+                .andExpect(status().isCreated());
+
+        // 담당 생략은 그대로 넘기고, 서비스가 ME로 정한다
+        ArgumentCaptor<TodoCreateRequest> captor = ArgumentCaptor.forClass(TodoCreateRequest.class);
+        verify(roadmapService).createTodo(eq(USER_ID), captor.capture());
+        assertThat(captor.getValue().assignee()).isNull();
+        assertThat(captor.getValue().normalizedTitle()).isEqualTo("가".repeat(30));
+    }
+
+    @Test
+    void 할_일_제목이_31자이거나_비어_있으면_400이고_서비스까지_가지_않는다() throws Exception {
+        for (String title : new String[]{"가".repeat(31), "", "   "}) {
+            mockMvc.perform(post("/api/v1/plans/me/tasks").cookie(loggedIn())
+                            .contentType(MediaType.APPLICATION_JSON).content(createBody(title)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.message").value("할 일은 1~30자로 입력해주세요."));
+        }
+        mockMvc.perform(post("/api/v1/plans/me/tasks").cookie(loggedIn())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"stepId\":\"" + ID + "\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("할 일은 1~30자로 입력해주세요."));
+        mockMvc.perform(post("/api/v1/plans/me/tasks").cookie(loggedIn())
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"title\":\"할 일\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("할 일을 넣을 단계를 선택해주세요."));
+        mockMvc.perform(post("/api/v1/plans/me/tasks").cookie(loggedIn())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"stepId\":\"" + ID + "\",\"title\":\"할 일\",\"assignee\":\"MOM\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("올바른 담당을 선택해주세요."));
+        verifyNoInteractions(roadmapService);
+    }
+
+    @Test
+    void 짝꿍이_없는데_짝꿍에게_맡기면_400이다() throws Exception {
+        when(roadmapService.createTodo(eq(USER_ID), any()))
+                .thenThrow(new IllegalArgumentException("연결된 짝꿍이 없어요. 짝꿍을 초대한 뒤 맡길 수 있어요."));
+
+        mockMvc.perform(post("/api/v1/plans/me/tasks").cookie(loggedIn())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"stepId\":\"" + ID + "\",\"title\":\"할 일\",\"assignee\":\"PARTNER\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("연결된 짝꿍이 없어요. 짝꿍을 초대한 뒤 맡길 수 있어요."));
+    }
+
+    @Test
+    void 할_일을_지우면_204다() throws Exception {
+        mockMvc.perform(delete("/api/v1/plans/me/tasks/" + ID).cookie(loggedIn()))
+                .andExpect(status().isNoContent())
+                .andExpect(content().string(""));
+
+        verify(roadmapService).deleteTodo(USER_ID, ID);
+    }
+
+    @Test
+    void 내_계획에_없는_단계에_추가하거나_없는_할_일을_지우면_404다() throws Exception {
+        when(roadmapService.createTodo(eq(USER_ID), any())).thenThrow(RoadmapItemNotFoundException.step());
+        doThrow(RoadmapItemNotFoundException.todo()).when(roadmapService).deleteTodo(USER_ID, ID);
+
+        mockMvc.perform(post("/api/v1/plans/me/tasks").cookie(loggedIn())
+                        .contentType(MediaType.APPLICATION_JSON).content(createBody("할 일")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("로드맵 단계를 찾을 수 없어요."));
+        mockMvc.perform(delete("/api/v1/plans/me/tasks/" + ID).cookie(loggedIn()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("할 일을 찾을 수 없어요."));
     }
 
     @Test
@@ -254,5 +362,10 @@ class RoadmapControllerTest {
 
     private Cookie loggedIn() {
         return new Cookie(AuthCookieManager.ACCESS_TOKEN_COOKIE, accessTokenProvider.issue(USER_ID));
+    }
+
+    /** 담당을 생략한 할 일 추가 요청 */
+    private static String createBody(String title) {
+        return "{\"stepId\":\"" + ID + "\",\"title\":\"" + title + "\"}";
     }
 }

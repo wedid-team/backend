@@ -12,7 +12,13 @@ import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
 
-/** 계획별 기본 할 일 상태. 계획 생성 때 템플릿에서 만들고, 조건이 바뀌어도 그대로 둔다(P-02). */
+/**
+ * 계획별 할 일 상태.
+ * <ul>
+ *   <li>기본 할 일: 계획 생성 때 템플릿에서 만들고, 조건이 바뀌어도 그대로 둔다(P-02).</li>
+ *   <li>직접 추가한 할 일: 템플릿이 없다(todo_template_id NULL, sql/039).</li>
+ * </ul>
+ */
 @Entity
 @Table(name = "plan_todos", schema = "public")
 public class PlanTodo extends AssignedIdEntity {
@@ -31,7 +37,8 @@ public class PlanTodo extends AssignedIdEntity {
     @Column(name = "plan_step_id", nullable = false, updatable = false)
     private UUID planStepId;
 
-    @Column(name = "todo_template_id", nullable = false, updatable = false)
+    /** 직접 추가한 할 일은 null */
+    @Column(name = "todo_template_id", updatable = false)
     private Long todoTemplateId;
 
     @Column(name = "title_snapshot", nullable = false, updatable = false)
@@ -56,19 +63,33 @@ public class PlanTodo extends AssignedIdEntity {
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
 
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private OffsetDateTime createdAt;
+
     protected PlanTodo() {
     }
 
+    /** 템플릿에서 만든 기본 할 일 */
     public static PlanTodo create(UUID planStepId, TodoTemplate template, UUID userId, OffsetDateTime now) {
+        return newTodo(planStepId, template.getId(), template.getTitle(), userId, now);
+    }
+
+    /** 회원이 직접 추가한 할 일. 제목은 검증 · 정리된 값을 받는다. */
+    public static PlanTodo createCustom(UUID planStepId, String title, UUID userId, OffsetDateTime now) {
+        return newTodo(planStepId, null, title, userId, now);
+    }
+
+    private static PlanTodo newTodo(UUID planStepId, Long templateId, String title, UUID userId, OffsetDateTime now) {
         PlanTodo todo = new PlanTodo();
         todo.id = UUID.randomUUID();
         todo.planStepId = planStepId;
-        todo.todoTemplateId = template.getId();
-        todo.titleSnapshot = template.getTitle();
+        todo.todoTemplateId = templateId;
+        todo.titleSnapshot = title;
         todo.assignmentKind = AssignmentKind.UNASSIGNED;
         todo.completed = false;
         todo.updatedBy = userId;
         todo.updatedAt = now;
+        todo.createdAt = now;
         return todo;
     }
 
@@ -111,6 +132,15 @@ public class PlanTodo extends AssignedIdEntity {
 
     public Long getTodoTemplateId() {
         return todoTemplateId;
+    }
+
+    /** 회원이 직접 추가한 할 일인지 */
+    public boolean isCustom() {
+        return todoTemplateId == null;
+    }
+
+    public OffsetDateTime getCreatedAt() {
+        return createdAt;
     }
 
     public boolean isCompleted() {
