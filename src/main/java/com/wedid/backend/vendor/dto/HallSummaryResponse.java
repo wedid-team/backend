@@ -24,6 +24,7 @@ public record HallSummaryResponse(
 
         // 예식장 상세 정보
         List<String> moodTags,
+        List<String> hallTypes,
         String parkingStatus,
         String mealType,
 

@@ -35,6 +35,16 @@ import com.wedid.backend.vendor.dto.MarketPriceResponse;
 @Transactional(readOnly = true)
 public class HallService {
 
+    private static final Set<String> ALLOWED_HALL_TYPES = Set.of(
+            "호텔",
+            "컨벤션",
+            "채플",
+            "하우스",
+            "가든",
+            "단독홀",
+            "스몰웨딩"
+    );
+
     private final HallRepository hallRepository;
     private final VendorRepository vendorRepository;
     private final RecommendationRepository recommendationRepository;
@@ -73,7 +83,8 @@ public class HallService {
             String sort,
             Long userBudget,
             Set<String> moodFilters,
-            String priceVisibility
+            String priceVisibility,
+            String hallType
     ) {
 
 
@@ -223,7 +234,9 @@ public class HallService {
         // 분위기 필터에 일치하는 홀 ID
         Set<Long> moodMatchedIds = halls.keySet().stream()
                 .filter(hallId ->
-                        moodFilters == null || moodFilters.isEmpty()
+                        moodFilters == null
+                                || moodFilters.isEmpty()
+                                || moodFilters.contains("상관없어요")
                                 || hallMoodsById.getOrDefault(hallId, Set.of())
                                 .stream()
                                 .anyMatch(moodFilters::contains)
@@ -237,12 +250,30 @@ public class HallService {
                     "Unsupported price visibility: " + priceVisibility
             );
         }
+        // 홀 유형 필터 검증
+        if (hallType != null
+                && !ALLOWED_HALL_TYPES.contains(hallType)) {
+            throw new IllegalArgumentException(
+                    "Unsupported hall type: " + hallType
+            );
+        }
 
+// 홀 유형 필터에 일치하는 홀 ID
+        Set<Long> hallTypeMatchedIds = halls.values().stream()
+                .filter(hall ->
+                        hallType == null
+                                || extractHallTypes(
+                                vendors.get(hall.getVendorId())
+                        ).contains(hallType)
+                )
+                .map(Hall::getId)
+                .collect(Collectors.toSet());
 
 
         // 4. 정상 예식장 DTO 생성
         List<HallSummaryResponse> available = prices.stream()
                 .filter(price -> moodMatchedIds.contains(price.hallId()))
+                .filter(price -> hallTypeMatchedIds.contains(price.hallId()))
                 .filter(price -> matchesPriceVisibility(
                         price.hallId(), publishedHallIds, priceVisibility
                 ))
@@ -321,6 +352,7 @@ public class HallService {
                                     .stream()
                                     .sorted()
                                     .toList(),
+                            extractHallTypes(vendor),
                             vendor.getParkingStatusRaw(),
                             vendor.getMealTypeRaw(),
 
@@ -347,6 +379,7 @@ public class HallService {
 
         List<HallSummaryResponse> insufficient = insufficientIds.stream()
                 .filter(moodMatchedIds::contains)
+                .filter(hallTypeMatchedIds::contains)
                 .filter(id -> matchesPriceVisibility(
                         id, publishedHallIds, priceVisibility
                 ))
@@ -380,6 +413,7 @@ public class HallService {
                                     .stream()
                                     .sorted()
                                     .toList(),
+                            extractHallTypes(vendor),
                             vendor.getParkingStatusRaw(),
                             vendor.getMealTypeRaw(),
                             null,
@@ -486,6 +520,22 @@ public class HallService {
                 hasNext
         );
 
+    }
+    // 업체의 원본 콘셉트 태그에서 홀 유형 추출
+    private List<String> extractHallTypes(Vendor vendor) {
+        if (vendor == null
+                || vendor.getConceptTagsRaw() == null
+                || vendor.getConceptTagsRaw().isBlank()) {
+            return List.of();
+        }
+
+        return java.util.Arrays.stream(
+                        vendor.getConceptTagsRaw().split(",")
+                )
+                .map(String::trim)
+                .filter(ALLOWED_HALL_TYPES::contains)
+                .distinct()
+                .toList();
     }
     private boolean matchesPriceVisibility(
             Long hallId,
@@ -604,6 +654,51 @@ public class HallService {
         Set<Long> usedRecordIds = hallPrice == null
                 ? Set.of()
                 : Set.copyOf(hallPrice.priceRecordIds());
+        // 실제 예상 비용 계산에 사용된 가격 상세 정보
+        List<HallPriceDetail> selectedDetails = details.stream()
+                .filter(detail -> usedRecordIds.contains(
+                        detail.getPriceRecordId()
+                ))
+                .toList();
+
+        // 최소 대관료
+        Long rentalMinPrice = selectedDetails.stream()
+                .map(HallPriceDetail::getRentalMin)
+                .filter(java.util.Objects::nonNull)
+                .map(Number::longValue)
+                .min(Long::compareTo)
+                .orElse(null);
+
+        // 최대 대관료
+        Long rentalMaxPrice = selectedDetails.stream()
+                .map(HallPriceDetail::getRentalMax)
+                .filter(java.util.Objects::nonNull)
+                .map(Number::longValue)
+                .max(Long::compareTo)
+                .orElse(null);
+
+        // 1인당 최소 식대
+        Long mealMinPrice = selectedDetails.stream()
+                .map(HallPriceDetail::getMealMin)
+                .filter(java.util.Objects::nonNull)
+                .map(Number::longValue)
+                .min(Long::compareTo)
+                .orElse(null);
+
+        // 1인당 최대 식대
+        Long mealMaxPrice = selectedDetails.stream()
+                .map(HallPriceDetail::getMealMax)
+                .filter(java.util.Objects::nonNull)
+                .map(Number::longValue)
+                .max(Long::compareTo)
+                .orElse(null);
+
+        // 보증 인원
+        Integer guaranteedGuests = selectedDetails.stream()
+                .map(HallPriceDetail::getGuaranteedGuests)
+                .filter(java.util.Objects::nonNull)
+                .max(Integer::compareTo)
+                .orElse(null);
 
         // 실제 계산에 사용된 가격 출처 조회
         List<HallDetailResponse.PriceSourceResponse> priceSources =
@@ -641,10 +736,16 @@ public class HallService {
                 vendor.getNotes(),
                 capacityMin,
                 capacityMax,
+                guaranteedGuests,
+                rentalMinPrice,
+                rentalMaxPrice,
+                mealMinPrice,
+                mealMaxPrice,
                 hallPrice == null ? null : hallPrice.minPrice().longValueExact(),
                 hallPrice == null ? null : hallPrice.maxPrice().longValueExact(),
                 hasPublishedPrice ? "AVAILABLE" : "INSUFFICIENT",
                 moodTags,
+                extractHallTypes(vendor),
                 priceSources
         );
 

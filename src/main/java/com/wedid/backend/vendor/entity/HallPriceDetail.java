@@ -124,6 +124,10 @@ public class HallPriceDetail {
         return priceRecordId;
     }
 
+    public String getHallTypeRaw() {
+        return hallTypeRaw;
+    }
+
     public BigDecimal getRentalMin() {
         return rentalMin;
     }
