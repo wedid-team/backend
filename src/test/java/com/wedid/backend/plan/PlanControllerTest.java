@@ -15,7 +15,9 @@ import com.wedid.backend.plan.dto.PlanRequest;
 import com.wedid.backend.plan.dto.PlanResponse;
 import com.wedid.backend.plan.entity.DatePrecision;
 import com.wedid.backend.plan.entity.PlanSchedule;
+import com.wedid.backend.invitation.service.InvitationConflictException;
 import com.wedid.backend.plan.service.PlanAlreadyExistsException;
+import com.wedid.backend.plan.service.PlanMembershipService;
 import com.wedid.backend.plan.service.PlanNotFoundException;
 import com.wedid.backend.plan.service.PlanService;
 import jakarta.servlet.http.Cookie;
@@ -38,10 +40,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -94,6 +98,9 @@ class PlanControllerTest {
     private PlanService planService;
 
     @MockitoBean
+    private PlanMembershipService planMembershipService;
+
+    @MockitoBean
     private RefreshTokenService refreshTokenService;
 
     @MockitoBean
@@ -116,7 +123,11 @@ class PlanControllerTest {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(put("/api/v1/plans/me").contentType(MediaType.APPLICATION_JSON).content(VALID_BODY))
                 .andExpect(status().isUnauthorized());
-        verifyNoInteractions(planService);
+        mockMvc.perform(delete("/api/v1/plans/me"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(delete("/api/v1/plans/me/partner"))
+                .andExpect(status().isUnauthorized());
+        verifyNoInteractions(planService, planMembershipService);
     }
 
     @Test
@@ -254,6 +265,57 @@ class PlanControllerTest {
 
         verify(planService, never()).create(any(), any());
         verify(planService, never()).overwriteMine(any(), any());
+    }
+
+    // ---- 계획 삭제 · 짝꿍 연결 해제 ----
+
+    @Test
+    void 계획을_지우면_204다() throws Exception {
+        mockMvc.perform(delete("/api/v1/plans/me").cookie(loggedIn()))
+                .andExpect(status().isNoContent());
+
+        verify(planMembershipService).deleteMine(USER_ID);
+    }
+
+    @Test
+    void 짝꿍과_연결된_계획을_지우면_409다() throws Exception {
+        doThrow(InvitationConflictException.partnerConnected()).when(planMembershipService).deleteMine(USER_ID);
+
+        mockMvc.perform(delete("/api/v1/plans/me").cookie(loggedIn()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PARTNER_CONNECTED"))
+                .andExpect(jsonPath("$.message").value("짝꿍 연결을 해제한 뒤에 새 계획을 시작할 수 있어요."));
+    }
+
+    @Test
+    void 계획이_없는데_지우거나_연결을_해제하면_404다() throws Exception {
+        doThrow(new PlanNotFoundException()).when(planMembershipService).deleteMine(USER_ID);
+        doThrow(new PlanNotFoundException()).when(planMembershipService).disconnectPartner(USER_ID);
+
+        mockMvc.perform(delete("/api/v1/plans/me").cookie(loggedIn()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("저장된 계획이 없어요."));
+        mockMvc.perform(delete("/api/v1/plans/me/partner").cookie(loggedIn()))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("저장된 계획이 없어요."));
+    }
+
+    @Test
+    void 짝꿍_연결을_해제하면_204다() throws Exception {
+        mockMvc.perform(delete("/api/v1/plans/me/partner").cookie(loggedIn()))
+                .andExpect(status().isNoContent());
+
+        verify(planMembershipService).disconnectPartner(USER_ID);
+    }
+
+    @Test
+    void 짝꿍이_없는데_연결을_해제하면_409다() throws Exception {
+        doThrow(InvitationConflictException.partnerNotConnected()).when(planMembershipService).disconnectPartner(USER_ID);
+
+        mockMvc.perform(delete("/api/v1/plans/me/partner").cookie(loggedIn()))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("PARTNER_NOT_CONNECTED"))
+                .andExpect(jsonPath("$.message").value("연결된 짝꿍이 없어요."));
     }
 
     private Cookie loggedIn() {

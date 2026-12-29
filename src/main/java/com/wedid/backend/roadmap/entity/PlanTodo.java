@@ -107,6 +107,15 @@ public class PlanTodo extends AssignedIdEntity {
         touch(userId, now);
     }
 
+    /**
+     * 짝꿍 연결 해제(P-10) 때 계획에 남는 사람에게 담당을 넘긴다.
+     * 회원이 고친 것이 아니므로 마지막 수정자 · 수정 시각(P-04)과 완료 기록은 그대로 둔다.
+     */
+    public void handOverTo(UUID remainingUserId) {
+        this.assignmentKind = AssignmentKind.USER;
+        this.assignedUserId = Objects.requireNonNull(remainingUserId);
+    }
+
     /** 완료 · 미완료를 바꾼다. 같은 상태면 처음 체크한 시각과 수정 기록을 그대로 둔다. */
     public void markCompleted(boolean completed, UUID userId, OffsetDateTime now) {
         if (this.completed == completed) {

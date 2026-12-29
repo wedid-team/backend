@@ -12,6 +12,7 @@ import com.wedid.backend.invitation.dto.InvitationPreviewResponse.ViewerPlan;
 import com.wedid.backend.invitation.service.InvitationConflictException;
 import com.wedid.backend.invitation.service.InvitationExpiredException;
 import com.wedid.backend.invitation.service.InvitationService;
+import com.wedid.backend.invitation.service.PlanReplacer;
 import com.wedid.backend.plan.dto.PlanRequest;
 import com.wedid.backend.plan.dto.PlanResponse;
 import com.wedid.backend.plan.service.PlanAlreadyExistsException;
@@ -63,7 +64,7 @@ import static org.mockito.Mockito.when;
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({InvitationService.class, InvitationPlanSummaryReader.class, RoadmapService.class, PlanService.class,
+@Import({InvitationService.class, InvitationPlanSummaryReader.class, PlanReplacer.class, RoadmapService.class, PlanService.class,
         PlanPolicyResolver.class, PlanEstimateRecorder.class,
         SdmEstimateCalculator.class, SdmBasePriceRepository.class,
         InvitationServiceIntegrationTest.TestConfig.class})

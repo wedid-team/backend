@@ -33,8 +33,8 @@ import java.util.UUID;
  *   <li>링크는 여러 개 발급할 수 있고, 각각 7일 동안 쓸 수 있다. 누군가 합류하면 그 계획의 남은 링크를 모두 폐기한다.</li>
  *   <li>합류는 계획 행을 잠근 상태에서 만료 · 기존 연결 · 자기 초대를 검사하고,
  *       멤버 추가 · 토큰 소모 · 남은 링크 폐기를 한 트랜잭션으로 처리한다.</li>
- *   <li>혼자 쓰던 계획이 있는 사람은 교체에 동의해야 합류한다. 그 계획은 REPLACED로 두고 멤버십만 지운다.
- *       이미 다른 짝꿍과 연결된 사람은 교체하지 않는다.</li>
+ *   <li>혼자 쓰던 계획이 있는 사람은 교체에 동의해야 합류한다. 그 계획은 REPLACED로 두고 멤버십만 지운다
+ *       ({@link PlanReplacer}, 계획 삭제와 같은 처리). 이미 다른 짝꿍과 연결된 사람은 교체하지 않는다.</li>
  *   <li>계획당 최대 2명(OWNER 1 · PARTNER 1)과 1인 1계획은 plan_members UNIQUE 제약이 한 번 더 막는다.</li>
  * </ul>
  */
@@ -46,6 +46,7 @@ public class InvitationService {
     private final PlanMemberRepository planMemberRepository;
     private final UserRepository userRepository;
     private final InvitationPlanSummaryReader planSummaryReader;
+    private final PlanReplacer planReplacer;
     private final Clock clock;
 
     public InvitationService(
@@ -54,6 +55,7 @@ public class InvitationService {
             PlanMemberRepository planMemberRepository,
             UserRepository userRepository,
             InvitationPlanSummaryReader planSummaryReader,
+            PlanReplacer planReplacer,
             Clock clock
     ) {
         this.invitationRepository = invitationRepository;
@@ -61,6 +63,7 @@ public class InvitationService {
         this.planMemberRepository = planMemberRepository;
         this.userRepository = userRepository;
         this.planSummaryReader = planSummaryReader;
+        this.planReplacer = planReplacer;
         this.clock = clock;
     }
 
@@ -145,7 +148,7 @@ public class InvitationService {
             if (!replaceMyPlan) {
                 throw InvitationConflictException.replaceConfirmationRequired();
             }
-            replacedPlanId = replace(mine, myPlanMembers, now);
+            replacedPlanId = planReplacer.replace(mine, myPlanMembers, now);
         } else if (myMembership.isPresent() && !myMembership.get().getPlanId().equals(targetPlanId)) {
             // 멤버십은 있는데 활성 계획이 아니다(잠그기 전에 바뀜). UNIQUE 위반으로 실패하기 전에 막는다
             throw InvitationConflictException.viewerAlreadyConnected();
@@ -159,7 +162,7 @@ public class InvitationService {
         }
         invitation.accept(userId, now);
         // 합류하면 이 계획의 남은 링크를 모두 즉시 쓸 수 없게 한다(P-09)
-        revokePending(target.getId(), now);
+        planReplacer.revokePending(target.getId(), now);
 
         return new InvitationAcceptResponse(
                 target.getId(), PlanMember.Role.PARTNER.name(), partner.getJoinedAt(), replacedPlanId);
@@ -197,20 +200,6 @@ public class InvitationService {
         return hasPartner(planMemberRepository.findByPlanId(member.get().getPlanId()))
                 ? ViewerPlan.HAS_PARTNER
                 : ViewerPlan.HAS_PLAN;
-    }
-
-    /** 혼자 쓰던 계획을 REPLACED로 두고 내 멤버십을 지운다. 그 계획의 남은 링크도 폐기한다. */
-    private UUID replace(Plan plan, List<PlanMember> members, OffsetDateTime now) {
-        plan.replace(now);
-        revokePending(plan.getId(), now);
-        planMemberRepository.deleteAll(members);
-        // 새 멤버십을 넣기 전에 지워야 plan_members(user_id) UNIQUE에 걸리지 않는다
-        planMemberRepository.flush();
-        return plan.getId();
-    }
-
-    private void revokePending(UUID planId, OffsetDateTime now) {
-        invitationRepository.findPendingByPlanId(planId).forEach(invitation -> invitation.revoke(now));
     }
 
     private PlanInvitation findByToken(String rawToken) {

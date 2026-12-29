@@ -1,8 +1,8 @@
 package com.wedid.backend.invitation.service;
 
 /**
- * 지금 상태로는 초대 · 합류할 수 없다(이미 연결됨 · 내 계획 교체 확인 필요 등). 409로 응답한다.
- * 프론트엔드는 메시지 대신 {@link #getCode()}로 분기한다.
+ * 지금 짝꿍 연결 상태로는 초대 · 합류 · 계획 삭제 · 연결 해제를 할 수 없다(이미 연결됨 · 내 계획 교체 확인 필요 등).
+ * 409로 응답한다. 프론트엔드는 메시지 대신 {@link #getCode()}로 분기한다.
  */
 public class InvitationConflictException extends RuntimeException {
 
@@ -32,6 +32,16 @@ public class InvitationConflictException extends RuntimeException {
     /** 합류하려는 사람에게 계획이 있는데 교체 확인을 받지 않았다(P-05). */
     public static InvitationConflictException replaceConfirmationRequired() {
         return new InvitationConflictException("REPLACE_CONFIRMATION_REQUIRED", "합류하면 내 계획은 사라져요.");
+    }
+
+    /** 짝꿍과 연결된 계획은 지울 수 없다. 연결을 먼저 해제해야 한다. */
+    public static InvitationConflictException partnerConnected() {
+        return new InvitationConflictException("PARTNER_CONNECTED", "짝꿍 연결을 해제한 뒤에 새 계획을 시작할 수 있어요.");
+    }
+
+    /** 연결 해제를 요청했는데 계획에 짝꿍이 없다(P-10). */
+    public static InvitationConflictException partnerNotConnected() {
+        return new InvitationConflictException("PARTNER_NOT_CONNECTED", "연결된 짝꿍이 없어요.");
     }
 
     public String getCode() {
