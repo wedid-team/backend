@@ -17,6 +17,8 @@ import com.wedid.backend.plan.service.PlanMembershipService;
 import com.wedid.backend.plan.service.PlanNotFoundException;
 import com.wedid.backend.plan.service.PlanPolicyResolver;
 import com.wedid.backend.plan.service.PlanService;
+import com.wedid.backend.roadmap.dto.ContractVendorRequest;
+import com.wedid.backend.roadmap.dto.ContractVendorResponse;
 import com.wedid.backend.roadmap.dto.TodoCreateRequest;
 import com.wedid.backend.roadmap.dto.TodoResponse;
 import com.wedid.backend.roadmap.dto.TodoUpdateRequest;
@@ -348,6 +350,75 @@ class PlanMembershipServiceIntegrationTest {
         assertThat(rejoined.role()).isEqualTo("PARTNER");
         assertThat(planService.getMine(BRIDE).planId()).isEqualTo(groomPlan.planId());
         assertThat(memberCount(groomPlan.planId())).isEqualTo(2);
+    }
+
+    // ---- 계약 업체(sql/041)가 있어도 정리가 막히지 않는다 ----
+
+    @Test
+    void 계약_업체를_저장한_계획도_지우면_업체는_보관되고_바로_새_계획을_만들_수_있다() {
+        roadmapService.saveContractVendor(GROOM, stepOf("VENUE_CONTRACT"), "VENUE",
+                new ContractVendorRequest(null, "테스트 웨딩홀", 25_000_000L, null));
+        roadmapService.saveContractVendor(GROOM, stepOf("SDM_CONTRACT"), "STUDIO",
+                new ContractVendorRequest(null, "테스트 스튜디오", null, "https://example.com"));
+        flushAndClear();
+
+        planMembershipService.deleteMine(GROOM);
+        flushAndClear();
+
+        assertThat(planStatus(groomPlan.planId())).isEqualTo("REPLACED");
+        assertThat(contractVendorCount(groomPlan.planId())).isEqualTo(2);
+
+        PlanResponse newPlan = planService.create(GROOM, request());
+        flushAndClear();
+        assertThat(contractVendorCount(newPlan.planId())).isZero();
+        assertThat(roadmapService.getRoadmap(GROOM).steps())
+                .allSatisfy(step -> assertThat(step.contractVendors()).isEmpty());
+    }
+
+    @Test
+    void 짝꿍이_저장한_계약_업체는_연결을_해제해도_수정_기록과_함께_남는다() {
+        connectBride();
+        roadmapService.saveContractVendor(BRIDE, stepOf("SDM_CONTRACT"), "DRESS",
+                new ContractVendorRequest(null, "테스트 드레스", 3_000_000L, null));
+        flushAndClear();
+
+        planMembershipService.disconnectPartner(BRIDE);
+        flushAndClear();
+
+        assertOnlyOwnerRemains();
+        assertThat(jdbc.queryForMap("select * from plan_contract_vendors where plan_step_id = ?", stepOf("SDM_CONTRACT")))
+                .containsEntry("slot", "DRESS")
+                .containsEntry("updated_by", BRIDE);
+        assertThat(roadmapService.getRoadmap(GROOM).steps().stream()
+                .filter(step -> step.code().equals("SDM_CONTRACT")).findFirst().orElseThrow()
+                .contractVendors())
+                .extracting(ContractVendorResponse::name).containsExactly("테스트 드레스");
+        // 짝꿍은 바로 새 계획을 만들 수 있다
+        planService.create(BRIDE, request());
+        flushAndClear();
+    }
+
+    @Test
+    void 계약_업체가_있는_혼자_쓰던_계획을_교체하며_합류해도_오류가_나지_않는다() {
+        PlanResponse bridePlan = planService.create(BRIDE, request());
+        UUID brideVenue = bridePlan.steps().stream()
+                .filter(s -> s.code().equals("VENUE_CONTRACT")).findFirst().orElseThrow().stepId();
+        roadmapService.saveContractVendor(BRIDE, brideVenue, "VENUE",
+                new ContractVendorRequest(null, "신부가 본 웨딩홀", 20_000_000L, null));
+        flushAndClear();
+
+        invitationService.accept(invitationService.create(GROOM).token(), BRIDE, true);
+        flushAndClear();
+
+        assertThat(planStatus(bridePlan.planId())).isEqualTo("REPLACED");
+        assertThat(contractVendorCount(bridePlan.planId())).isEqualTo(1);
+        assertThat(planService.getMine(BRIDE).planId()).isEqualTo(groomPlan.planId());
+    }
+
+    private int contractVendorCount(UUID planId) {
+        return jdbc.queryForObject("""
+                select count(*) from plan_contract_vendors v join plan_steps s on s.id = v.plan_step_id
+                where s.plan_id = ?""", Integer.class, planId);
     }
 
     private void assertOnlyOwnerRemains() {

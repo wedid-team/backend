@@ -136,6 +136,28 @@ public class PlanStep extends AssignedIdEntity {
     }
 
     /**
+     * 계약 업체 금액이 바뀌었을 때 실제 계약 금액을 업체 금액 합계로 맞춘다.
+     * 직접 고친 합계(패키지 할인 등, {@link #recordActualAmount})도 이때 합계로 다시 바뀐다.
+     * 금액이 있는 업체가 하나도 없으면(total null) 완료 전 단계는 비우고, 완료한 단계는 기존 금액을 그대로 둔다
+     * (금액 단계는 실제 계약 금액이 있어야 완료 상태일 수 있다, R-09). 값이 그대로면 수정 기록을 남기지 않는다.
+     */
+    public void applyContractVendorTotal(RoadmapStepTemplate template, BigDecimal total, UUID userId, OffsetDateTime now) {
+        if (!template.hasCost()) {
+            throw new IllegalArgumentException("계약 업체는 예식장 · 스드메 단계에만 저장할 수 있어요.");
+        }
+        BigDecimal next = total != null || !isCompleted() ? total : actualAmount;
+        if (sameAmount(actualAmount, next)) {
+            return;
+        }
+        this.actualAmount = next;
+        touch(userId, now);
+    }
+
+    private static boolean sameAmount(BigDecimal a, BigDecimal b) {
+        return a == null || b == null ? a == b : a.compareTo(b) == 0;
+    }
+
+    /**
      * 단계를 완료한다. 금액 단계(예식장 · 스드메)는 실제 계약 금액이 있어야 한다(R-09).
      * 할 일을 모두 체크하지 않아도 완료할 수 있고, 완료 순서도 제한하지 않는다(R-02).
      * 이미 완료한 단계면 처음 완료한 기록을 그대로 둔다.
