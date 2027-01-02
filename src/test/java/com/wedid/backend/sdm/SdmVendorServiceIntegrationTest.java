@@ -3,6 +3,8 @@ package com.wedid.backend.sdm;
 import com.wedid.backend.estimate.dto.EstimateRequest.WeddingDateType;
 import com.wedid.backend.estimate.dto.HallCostEstimate;
 import com.wedid.backend.estimate.service.EstimateService;
+import com.wedid.backend.favorite.repository.FavoriteVendorRepository;
+import com.wedid.backend.favorite.service.FavoriteService;
 import com.wedid.backend.plan.dto.PlanRequest;
 import com.wedid.backend.plan.service.PlanEstimateRecorder;
 import com.wedid.backend.plan.service.PlanPolicyResolver;
@@ -28,6 +30,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.context.jdbc.Sql;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,6 +48,9 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.clearInvocations;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -52,16 +58,19 @@ import static org.mockito.Mockito.when;
  * 가격은 실제 XLSX에서 옮긴 sdm-fixture.sql, 지역 · 가격 없는 업체 · 예식장은 sdm-vendor-fixture.sql,
  * 예산대 경계는 테스트 전용 250 · 350 · 450만 원(plan-active-policy-fixture.sql). 기대값은 같은 규칙을 SQL로 따로 계산했다.
  * 로컬 DB에 실제 스드메 데이터가 있으면 업체가 섞여 기대값과 달라진다(SdmServiceIntegrationTest와 같다). 각 테스트는 롤백된다.
+ * 관심 업체는 FavoriteService로 저장한다(다른 회원 것도 함께 넣어 섞이지 않는지 본다).
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({SdmVendorService.class, SdmVendorRepository.class, SdmService.class, SdmEstimateCalculator.class,
         SdmBasePriceRepository.class, PlanPolicyResolver.class, PlanService.class, PlanEstimateRecorder.class,
+        FavoriteService.class, FavoriteVendorRepository.class,
         SdmVendorServiceIntegrationTest.TestConfig.class})
 @Sql({"/sql/plan-fixture.sql", "/sql/plan-active-policy-fixture.sql", "/sql/sdm-fixture.sql", "/sql/sdm-vendor-fixture.sql"})
 class SdmVendorServiceIntegrationTest {
 
     static final UUID GROOM = UUID.fromString("00000000-0000-0000-0000-0000000000a1");
+    static final UUID STRANGER = UUID.fromString("00000000-0000-0000-0000-0000000000a3");
 
     // 스튜디오 (가격 있음): 최저 단품가 · 기본가 · 지역
     static final long LE_AN = 990001;          // 106만 · 125만 · 서울(강남)
@@ -100,6 +109,12 @@ class SdmVendorServiceIntegrationTest {
 
     @Autowired
     private PlanService planService;
+
+    @Autowired
+    private FavoriteService favoriteService;
+
+    @MockitoSpyBean
+    private FavoriteVendorRepository favoriteVendorRepository;
 
     @MockitoBean
     private EstimateService estimateService;
@@ -387,9 +402,177 @@ class SdmVendorServiceIntegrationTest {
         assertThat(sdmVendorService.compare(GROOM, List.of(POLARIS), null).vendors()).hasSize(1);
     }
 
+    // ---- 관심 업체 ----
+
+    @Test
+    void 관심_업체만_보면_가격_있는_업체와_가격_없는_업체_모두_내_관심_업체만_주고_개수와_페이지도_거른_결과_기준이다() {
+        saveFavorites(GROOM, LE_AN, BOUGAINVILLEA, EVE_ROSE, GARAM, NABI, POLARIS, WEDDING_HALL);
+        saveFavorites(STRANGER, LAURA, ILD_HANNAM, DAON);
+
+        SdmVendorListResponse first = favoriteList("STUDIO", null, "PREMIUM", "ALL", "PRICE_ASC", 0, 2);
+        assertThat(ids(first.vendors())).containsExactly(LE_AN, BOUGAINVILLEA);
+        assertThat(first.totalCount()).isEqualTo(3);
+        assertThat(first.totalPages()).isEqualTo(2);
+        assertThat(first.hasNext()).isTrue();
+        assertThat(ids(first.insufficientVendors())).containsExactly(GARAM, NABI);
+        assertThat(first.insufficientCount()).isEqualTo(2);
+        assertThat(first.vendors()).extracting(SdmVendorSummary::favorite).containsOnly(true);
+        assertThat(first.insufficientVendors()).extracting(SdmVendorSummary::favorite).containsOnly(true);
+
+        SdmVendorListResponse second = favoriteList("STUDIO", null, "PREMIUM", "ALL", "PRICE_ASC", 1, 2);
+        assertThat(ids(second.vendors())).containsExactly(EVE_ROSE);
+        assertThat(second.hasNext()).isFalse();
+        assertThat(ids(second.insufficientVendors())).containsExactly(GARAM, NABI);
+
+        // 드레스: 관심 업체 폴라리스만, 관심 업체가 아닌 가격 없는 가나드레스는 빠진다
+        SdmVendorListResponse dress = favoriteList("DRESS", null, "PREMIUM", "ALL", "RECOMMENDED", 0, 10);
+        assertThat(ids(dress.vendors())).containsExactly(POLARIS);
+        assertThat(dress.totalCount()).isEqualTo(1);
+        assertThat(dress.insufficientVendors()).isEmpty();
+        assertThat(dress.insufficientCount()).isZero();
+    }
+
+    @Test
+    void 가격_없는_관심_업체만_있으면_가격_있는_목록은_비고_가격_없는_목록에만_나온다() {
+        saveFavorites(GROOM, GARAM);
+
+        SdmVendorListResponse response = favoriteList("STUDIO", null, "PREMIUM", "ALL", "RECOMMENDED", 0, 10);
+
+        assertThat(response.vendors()).isEmpty();
+        assertThat(response.totalCount()).isZero();
+        assertThat(response.totalPages()).isZero();
+        assertThat(response.hasNext()).isFalse();
+        assertThat(ids(response.insufficientVendors())).containsExactly(GARAM);
+        assertThat(response.insufficientVendors().get(0).favorite()).isTrue();
+        assertThat(response.insufficientVendors().get(0).marketPrice()).isNotNull();
+        // 가격 공개 필터를 같이 쓰면 가격 없는 관심 업체도 빠진다
+        SdmVendorListResponse published = favoriteList("STUDIO", null, "PREMIUM", "PUBLISHED", "RECOMMENDED", 0, 10);
+        assertThat(published.vendors()).isEmpty();
+        assertThat(published.insufficientVendors()).isEmpty();
+    }
+
+    @Test
+    void 관심_업체가_없으면_관심_업체만_보기는_빈_목록이다() {
+        saveFavorites(STRANGER, LE_AN, GARAM);
+
+        SdmVendorListResponse response = favoriteList("STUDIO", null, "PREMIUM", "ALL", "RECOMMENDED", 0, 10);
+
+        assertThat(response.tier()).isEqualTo("PREMIUM");
+        assertThat(response.vendors()).isEmpty();
+        assertThat(response.insufficientVendors()).isEmpty();
+        assertThat(response.totalCount()).isZero();
+        assertThat(response.insufficientCount()).isZero();
+        assertThat(response.totalPages()).isZero();
+        assertThat(response.hasNext()).isFalse();
+    }
+
+    @Test
+    void 관심_업체만_보기는_지역_가격_공개_필터와_함께_쓸_수_있다() {
+        saveFavorites(GROOM, LE_AN, BOUGAINVILLEA, ILD_HANNAM, EVE_ROSE, GARAM, NABI, DAON);
+
+        // 서울(강남): 일드한남(용산구) · 이브로제하우스(경기) · 다온(경기) · 지역 모르는 나비는 빠진다
+        SdmVendorListResponse gangnam = favoriteList("STUDIO", "SEOUL_GANGNAM", "PREMIUM", "ALL", "PRICE_ASC", 0, 10);
+        assertThat(ids(gangnam.vendors())).containsExactly(LE_AN, BOUGAINVILLEA);
+        assertThat(gangnam.totalCount()).isEqualTo(2);
+        assertThat(ids(gangnam.insufficientVendors())).containsExactly(GARAM);
+
+        // 가격 공개만: 가격 없는 관심 업체 목록을 비운다
+        SdmVendorListResponse published = favoriteList("STUDIO", null, "PREMIUM", "PUBLISHED", "PRICE_ASC", 0, 10);
+        assertThat(ids(published.vendors())).containsExactly(LE_AN, BOUGAINVILLEA, ILD_HANNAM, EVE_ROSE);
+        assertThat(published.insufficientVendors()).isEmpty();
+        assertThat(published.insufficientCount()).isZero();
+
+        // 지역 + 가격 공개 + 페이지
+        SdmVendorListResponse gyeonggi = favoriteList("STUDIO", "GYEONGGI", "PREMIUM", "PUBLISHED", "PRICE_ASC", 0, 1);
+        assertThat(ids(gyeonggi.vendors())).containsExactly(EVE_ROSE);
+        assertThat(gyeonggi.totalCount()).isEqualTo(1);
+        assertThat(gyeonggi.totalPages()).isEqualTo(1);
+        assertThat(gyeonggi.hasNext()).isFalse();
+    }
+
+    @Test
+    void 관심_업체만_봐도_시세와_추천_조합_유형과_정렬은_거르기_전_전체_업체_기준이다() {
+        // 추천 조합(PREMIUM): 실속형 일드한남 · 균형형 로라 · 프리미엄형 르안. 르안과 부겐빌리아 · 가람스냅만 관심 업체
+        saveFavorites(GROOM, BOUGAINVILLEA, LE_AN, GARAM);
+
+        SdmVendorListResponse all = list("STUDIO", null, "PREMIUM", "ALL", "RECOMMENDED", 0, 10);
+        SdmVendorListResponse favorites = favoriteList("STUDIO", null, "PREMIUM", "ALL", "RECOMMENDED", 0, 10);
+
+        assertThat(favorites.tier()).isEqualTo(all.tier());
+        assertThat(ids(favorites.vendors())).containsExactly(LE_AN, BOUGAINVILLEA);
+        assertThat(favorites.vendors().get(0).recommendedTypes()).containsExactly("PREMIUM");
+        // 업체 항목은 전체 목록과 똑같다 (시세는 관심 업체가 아닌 로라까지 포함한 106만 · 118만 · 143만 기준)
+        assertThat(favorites.vendors()).containsExactlyElementsOf(
+                all.vendors().stream().filter(v -> v.vendorId() == LE_AN || v.vendorId() == BOUGAINVILLEA).toList());
+        assertThat(favorites.insufficientVendors()).containsExactlyElementsOf(
+                all.insufficientVendors().stream().filter(v -> v.vendorId() == GARAM).toList());
+        assertThat(favorites.insufficientVendors().get(0).marketPrice())
+                .isEqualTo(new MarketPrice(new BigDecimal("1060000"), new BigDecimal("1180000"), 3));
+    }
+
+    @Test
+    void 목록_상세_비교_비슷한_업체에_내_관심_업체_여부를_준다() {
+        saveFavorites(GROOM, LAURA, GARAM);
+        saveFavorites(STRANGER, LE_AN, BOUGAINVILLEA);
+
+        SdmVendorListResponse list = list("STUDIO", null, "PREMIUM", "ALL", "PRICE_ASC", 0, 10);
+        assertThat(list.vendors()).filteredOn(SdmVendorSummary::favorite).extracting(SdmVendorSummary::vendorId)
+                .containsExactly(LAURA);
+        assertThat(list.insufficientVendors()).filteredOn(SdmVendorSummary::favorite)
+                .extracting(SdmVendorSummary::vendorId).containsExactly(GARAM);
+
+        SdmVendorDetailResponse leAn = sdmVendorService.getVendor(GROOM, LE_AN, "PREMIUM");
+        assertThat(leAn.favorite()).isFalse();
+        assertThat(ids(leAn.similarVendors())).containsExactly(LAURA, BOUGAINVILLEA);
+        assertThat(leAn.similarVendors()).extracting(SdmVendorSummary::favorite).containsExactly(true, false);
+        assertThat(sdmVendorService.getVendor(GROOM, LAURA, "PREMIUM").favorite()).isTrue();
+        assertThat(sdmVendorService.getVendor(GROOM, GARAM, null).favorite()).isTrue();
+
+        SdmVendorCompareResponse compare = sdmVendorService.compare(GROOM, List.of(BOUGAINVILLEA, GARAM, LAURA), null);
+        assertThat(compare.vendors()).extracting(SdmVendorDetailResponse::favorite).containsExactly(false, true, true);
+
+        // 다른 회원에게는 그 회원의 관심 업체만 표시한다
+        assertThat(sdmVendorService.getVendor(STRANGER, LE_AN, "PREMIUM").favorite()).isTrue();
+        assertThat(sdmVendorService.getVendor(STRANGER, LAURA, "PREMIUM").favorite()).isFalse();
+    }
+
+    @Test
+    void 관심_업체는_요청마다_한_번에_읽는다() {
+        saveFavorites(GROOM, LE_AN, LAURA);
+        clearInvocations(favoriteVendorRepository);
+
+        list("STUDIO", null, "PREMIUM", "ALL", "RECOMMENDED", 0, 10);
+        verify(favoriteVendorRepository, times(1)).findVendorIdSet(GROOM);
+
+        clearInvocations(favoriteVendorRepository);
+        favoriteList("STUDIO", null, "PREMIUM", "ALL", "RECOMMENDED", 0, 10);
+        verify(favoriteVendorRepository, times(1)).findVendorIdSet(GROOM);
+
+        // 상세: 비슷한 업체까지 포함해 한 번
+        clearInvocations(favoriteVendorRepository);
+        sdmVendorService.getVendor(GROOM, LE_AN, "PREMIUM");
+        verify(favoriteVendorRepository, times(1)).findVendorIdSet(GROOM);
+
+        // 비교: 3곳과 각 업체의 비슷한 업체까지 포함해 한 번
+        clearInvocations(favoriteVendorRepository);
+        sdmVendorService.compare(GROOM, List.of(LE_AN, LAURA, BOUGAINVILLEA), "PREMIUM");
+        verify(favoriteVendorRepository, times(1)).findVendorIdSet(GROOM);
+    }
+
     private SdmVendorListResponse list(String category, String regionCode, String tier, String priceVisibility,
                                        String sort, int page, int size) {
-        return sdmVendorService.getVendors(GROOM, category, regionCode, tier, priceVisibility, sort, page, size);
+        return sdmVendorService.getVendors(GROOM, category, regionCode, tier, priceVisibility, false, sort, page, size);
+    }
+
+    private SdmVendorListResponse favoriteList(String category, String regionCode, String tier, String priceVisibility,
+                                               String sort, int page, int size) {
+        return sdmVendorService.getVendors(GROOM, category, regionCode, tier, priceVisibility, true, sort, page, size);
+    }
+
+    private void saveFavorites(UUID userId, long... vendorIds) {
+        for (long vendorId : vendorIds) {
+            favoriteService.save(userId, vendorId);
+        }
     }
 
     private static List<Long> ids(List<SdmVendorSummary> vendors) {

@@ -20,6 +20,7 @@ import java.util.List;
  * @param recommendedTypes  이 업체가 들어간 추천 조합 유형 (VALUE · BALANCED · PREMIUM 순). 없으면 null
  * @param imageUrl          대표 이미지. 수집 데이터가 없어 지금은 null
  * @param marketPrice       가격이 없는 업체에만: 같은 유형 · 같은 지역 공개 업체 최저 단품가의 가운데 50% 범위
+ * @param favorite          내 관심 업체인지 (짝꿍 것은 포함하지 않는다)
  */
 public record SdmVendorSummary(
         long vendorId,
@@ -37,7 +38,8 @@ public record SdmVendorSummary(
         boolean pricePublished,
         List<String> recommendedTypes,
         String imageUrl,
-        MarketPrice marketPrice
+        MarketPrice marketPrice,
+        boolean favorite
 ) {
 
     /**

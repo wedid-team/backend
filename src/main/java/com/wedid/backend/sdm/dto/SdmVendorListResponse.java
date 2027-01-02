@@ -10,6 +10,7 @@ import java.util.List;
  * @param insufficientVendors 가격이 없는 업체. 이름순, 페이지 없이 전부. priceVisibility=PUBLISHED면 빈 목록
  * @param totalCount        가격이 있는 업체 수 (페이지 전)
  * @param insufficientCount 가격이 없는 업체 수
+ *                          (favoriteOnly=true면 목록 · 개수 · 페이지 모두 내 관심 업체로 거른 결과 기준)
  */
 public record SdmVendorListResponse(
         String tier,

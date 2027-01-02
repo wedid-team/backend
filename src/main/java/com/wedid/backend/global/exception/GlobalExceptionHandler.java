@@ -1,6 +1,7 @@
 
 package com.wedid.backend.global.exception;
 
+import com.wedid.backend.favorite.service.FavoriteVendorNotFoundException;
 import com.wedid.backend.invitation.service.InvitationConflictException;
 import com.wedid.backend.invitation.service.InvitationExpiredException;
 import com.wedid.backend.plan.service.PlanAlreadyExistsException;
@@ -45,6 +46,12 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(SdmVendorNotFoundException.class)
     public ResponseEntity<ErrorResponse> handleSdmVendorNotFound(SdmVendorNotFoundException ex) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(new ErrorResponse(ex.getMessage()));
+    }
+
+    @ExceptionHandler(FavoriteVendorNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleFavoriteVendorNotFound(FavoriteVendorNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(new ErrorResponse(ex.getMessage()));
     }

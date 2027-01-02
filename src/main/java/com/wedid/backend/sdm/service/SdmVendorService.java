@@ -1,6 +1,7 @@
 package com.wedid.backend.sdm.service;
 
 import com.wedid.backend.estimate.region.RegionRepository;
+import com.wedid.backend.favorite.repository.FavoriteVendorRepository;
 import com.wedid.backend.sdm.dto.SdmCombinationsResponse;
 import com.wedid.backend.sdm.dto.SdmCombinationsResponse.PriceRange;
 import com.wedid.backend.sdm.dto.SdmCombinationsResponse.Source;
@@ -37,6 +38,8 @@ import java.util.stream.Collectors;
  *   <li>추천 조합 유형은 {@link SdmService#getCombinations}를 그대로 불러 만든다. GET /sdm/combinations와 항상 같다.</li>
  *   <li>예산대(tier)는 업체를 거르지 않는다. 추천 조합 유형과 RECOMMENDED 정렬에만 쓴다.</li>
  *   <li>지역은 시도 · 시군구 원문으로 나눈다({@link SdmVendorRegions}). 알 수 없으면 null이고, 지역 필터를 쓰면 빠진다.</li>
+ *   <li>관심 업체(favorite)는 요청마다 한 번에 읽는다. favoriteOnly는 목록만 거르고,
+ *       시세 · 추천 조합 유형 · 비슷한 업체는 거르기 전 전체 업체 기준이다.</li>
  * </ul>
  */
 @Service
@@ -59,21 +62,25 @@ public class SdmVendorService {
     private final SdmEstimateCalculator estimateCalculator;
     private final SdmVendorRepository vendorRepository;
     private final RegionRepository regionRepository;
+    private final FavoriteVendorRepository favoriteVendorRepository;
 
     public SdmVendorService(
             SdmService sdmService,
             SdmEstimateCalculator estimateCalculator,
             SdmVendorRepository vendorRepository,
-            RegionRepository regionRepository
+            RegionRepository regionRepository,
+            FavoriteVendorRepository favoriteVendorRepository
     ) {
         this.sdmService = sdmService;
         this.estimateCalculator = estimateCalculator;
         this.vendorRepository = vendorRepository;
         this.regionRepository = regionRepository;
+        this.favoriteVendorRepository = favoriteVendorRepository;
     }
 
     /**
-     * @param tier 예산대 코드. 없으면 내 계획의 예산대, 계획이 없으면 정책 기본값 (조합 API와 같다)
+     * @param tier         예산대 코드. 없으면 내 계획의 예산대, 계획이 없으면 정책 기본값 (조합 API와 같다)
+     * @param favoriteOnly true면 내 관심 업체만. 가격 없는 업체 목록 · 개수 · 페이지도 거른 결과 기준
      */
     @Transactional(readOnly = true)
     public SdmVendorListResponse getVendors(
@@ -82,6 +89,7 @@ public class SdmVendorService {
             String regionCode,
             String tier,
             String priceVisibility,
+            boolean favoriteOnly,
             String sort,
             int page,
             int size
@@ -104,6 +112,7 @@ public class SdmVendorService {
         List<SdmVendorRow> matched = catalog.vendors().stream()
                 .filter(row -> row.category().equals(category))
                 .filter(row -> regionCode == null || regionCode.equals(regionOf(row)))
+                .filter(row -> !favoriteOnly || catalog.favoriteIds().contains(row.id()))
                 .toList();
 
         List<SdmVendorRow> priced = matched.stream()
@@ -166,13 +175,15 @@ public class SdmVendorService {
      * @param recommendedTypes 업체 ID → 들어간 추천 조합 유형 (실속형 · 균형형 · 프리미엄형 순)
      * @param prices           대표 구성 기본가가 있는 업체
      * @param markets          "유형|지역" → 시세
+     * @param favoriteIds      내 관심 업체 ID
      */
     private record Catalog(
             String tier,
             Map<Long, List<String>> recommendedTypes,
             Map<Long, VendorPrice> prices,
             List<SdmVendorRow> vendors,
-            Map<String, MarketPrice> markets
+            Map<String, MarketPrice> markets,
+            Set<Long> favoriteIds
     ) {
         MarketPrice market(String category, String regionCode) {
             return markets.get(category + "|" + regionCode);
@@ -193,7 +204,8 @@ public class SdmVendorService {
                 .flatMap(List::stream)
                 .collect(Collectors.toMap(VendorPrice::vendorId, Function.identity()));
         List<SdmVendorRow> vendors = vendorRepository.findAll();
-        return new Catalog(combinations.tier().code(), recommended, prices, vendors, markets(vendors, prices));
+        return new Catalog(combinations.tier().code(), recommended, prices, vendors, markets(vendors, prices),
+                favoriteVendorRepository.findVendorIdSet(userId));
     }
 
     /** 유형 · 지역별 공개 업체 최저 단품가의 하위 25% ~ 75% 지점 (조합 예상 비용과 같은 분위 방식). */
@@ -265,7 +277,8 @@ public class SdmVendorService {
                 price != null,
                 recommendedTypes(row, catalog),
                 null,
-                price == null && region != null ? catalog.market(row.category(), region) : null);
+                price == null && region != null ? catalog.market(row.category(), region) : null,
+                catalog.favoriteIds().contains(row.id()));
     }
 
     private static SdmVendorDetailResponse detail(SdmVendorRow row, Catalog catalog) {
@@ -277,7 +290,7 @@ public class SdmVendorService {
         return new SdmVendorDetailResponse(
                 s.vendorId(), s.category(), s.name(), s.sigungu(), s.address(), s.regionCode(), s.productType(),
                 s.basePrice(), s.minPrice(), s.priceRange(), s.publicAgencyCount(), s.officialUrl(), s.pricePublished(),
-                s.recommendedTypes(), s.imageUrl(), s.marketPrice(),
+                s.recommendedTypes(), s.imageUrl(), s.marketPrice(), s.favorite(),
                 row.phone(), row.notes(), sources, similar(row, catalog));
     }
 
