@@ -1,6 +1,7 @@
 package com.wedid.backend.roadmap.dto;
 
 import com.wedid.backend.estimate.dto.EstimateRequest.WeddingDateType;
+import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -52,7 +53,10 @@ public record RoadmapResponse(
      * @param decisionItems   "정해야 할 것". 템플릿 콘텐츠 미정이라 지금은 []
      * @param guidanceItems   "알아두면 좋은 점". 템플릿 콘텐츠 미정이라 지금은 []
      * @param costNote        지난 단계 팝업의 비용 안내. 템플릿 데이터가 없어 지금은 null
+     * @param contractVendors 저장한 계약 업체. 칸 순서(VENUE, STUDIO, DRESS, MAKEUP). 없거나 금액 단계가 아니면 []
      */
+    // PlanResponse.Step과 Swagger 스키마 이름이 겹치면 로드맵 응답이 계획 응답의 단계로 보여 이름을 따로 둔다
+    @Schema(name = "RoadmapStep")
     public record Step(
             UUID stepId,
             String code,
@@ -75,6 +79,7 @@ public record RoadmapResponse(
             List<String> guidanceItems,
             String costNote,
             List<TodoResponse> todos,
+            List<ContractVendorResponse> contractVendors,
             UUID updatedBy,
             OffsetDateTime updatedAt
     ) {

@@ -1,10 +1,14 @@
 package com.wedid.backend.roadmap.controller;
 
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import com.wedid.backend.auth.web.LoginUser;
 import com.wedid.backend.roadmap.dto.BudgetStatusResponse;
 import com.wedid.backend.roadmap.dto.ContractAmountRequest;
+import com.wedid.backend.roadmap.dto.ContractVendorRequest;
+import com.wedid.backend.roadmap.dto.ContractVendorSaveResponse;
 import com.wedid.backend.roadmap.dto.RoadmapResponse;
 import com.wedid.backend.roadmap.dto.RoadmapStepResponse;
 import com.wedid.backend.roadmap.dto.StepCompletionRequest;
@@ -37,6 +41,8 @@ import java.util.UUID;
  *   <li>PATCH /api/v1/plans/me/tasks/{taskId}: 할 일 완료 · 미완료, 담당 변경</li>
  *   <li>PATCH /api/v1/plans/me/roadmap/steps/{stepId}: 단계 완료 · 완료 취소 (완료 시 남은 할 일도 완료)</li>
  *   <li>PUT /api/v1/plans/me/contracts/{stepId}: 예식장 · 스드메 실제 계약 금액 입력 · 수정</li>
+ *   <li>PUT /api/v1/plans/me/contracts/{stepId}/vendors/{slot}: 계약 업체 추가 · 수정 (실제 계약 금액을 업체 금액 합계로 맞춤)</li>
+ *   <li>DELETE /api/v1/plans/me/contracts/{stepId}/vendors/{slot}: 계약 업체 삭제</li>
  *   <li>GET /api/v1/plans/me/budget-status: 남은 예산 판정</li>
  * </ul>
  */
@@ -51,7 +57,7 @@ public class RoadmapController {
         this.roadmapService = roadmapService;
     }
 
-    @Operation(summary = "로드맵 조회", description = "로드맵 6단계와 단계별 할 일, 멤버 정보 반환. 로그인 필요")
+    @Operation(summary = "로드맵 조회", description = "로드맵 6단계와 단계별 할 일, 계약 업체, 멤버 정보 반환. 로그인 필요")
     @GetMapping("/roadmap")
     public RoadmapResponse getRoadmap(@AuthenticationPrincipal LoginUser loginUser) {
         return roadmapService.getRoadmap(loginUser.id());
@@ -97,7 +103,8 @@ public class RoadmapController {
         return roadmapService.updateStepCompletion(loginUser.id(), stepId, request.completed());
     }
 
-    @Operation(summary = "실제 계약 금액 저장", description = "예식장, 스드메 단계의 계약 금액 입력 및 수정. 원 단위. 로그인 필요")
+    @Operation(summary = "실제 계약 금액 저장", description = "예식장, 스드메 단계의 계약 금액 입력 및 수정. "
+            + "업체 금액 합계 직접 수정(패키지 할인 등)에도 사용, 이후 업체 금액 변경 시 합계로 다시 계산. 원 단위. 로그인 필요")
     @PutMapping("/contracts/{stepId}")
     public RoadmapStepResponse recordContractAmount(
             @AuthenticationPrincipal LoginUser loginUser,
@@ -105,6 +112,37 @@ public class RoadmapController {
             @Valid @RequestBody ContractAmountRequest request
     ) {
         return roadmapService.recordContractAmount(loginUser.id(), stepId, request.actualAmount());
+    }
+
+    @Operation(summary = "계약 업체 저장", description = "단계의 계약 업체 추가 및 수정. 칸 정보 전체 덮어쓰기. "
+            + "예식장 단계는 VENUE, 스드메 단계는 STUDIO · DRESS · MAKEUP만 가능, 다른 단계나 칸이면 400. "
+            + "vendorId 지정 시 우리 DB 업체 이름 저장, 없는 업체나 유형이 다른 업체면 400. vendorId 생략 시 이름 필수. "
+            + "업체 금액 변경 시 실제 계약 금액을 업체 금액 합계로 다시 계산, 금액 있는 업체가 없으면 완료 전 단계는 비움 · 완료한 단계는 유지. "
+            + "이름 · 링크만 바꾸면 실제 계약 금액 유지. 합계가 9자리 만 원 초과면 400. 원 단위. 로그인 필요")
+    @PutMapping("/contracts/{stepId}/vendors/{slot}")
+    public ContractVendorSaveResponse saveContractVendor(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable UUID stepId,
+            @Parameter(description = "계약 업체 칸", example = "STUDIO",
+                    schema = @Schema(allowableValues = {"VENUE", "STUDIO", "DRESS", "MAKEUP"}))
+            @PathVariable String slot,
+            @Valid @RequestBody ContractVendorRequest request
+    ) {
+        return roadmapService.saveContractVendor(loginUser.id(), stepId, slot, request);
+    }
+
+    @Operation(summary = "계약 업체 삭제", description = "단계의 계약 업체 삭제. 칸이 비어 있으면 404. "
+            + "금액 있는 업체를 지우면 실제 계약 금액을 남은 업체 금액 합계로 다시 계산. 로그인 필요")
+    @DeleteMapping("/contracts/{stepId}/vendors/{slot}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteContractVendor(
+            @AuthenticationPrincipal LoginUser loginUser,
+            @PathVariable UUID stepId,
+            @Parameter(description = "계약 업체 칸", example = "STUDIO",
+                    schema = @Schema(allowableValues = {"VENUE", "STUDIO", "DRESS", "MAKEUP"}))
+            @PathVariable String slot
+    ) {
+        roadmapService.deleteContractVendor(loginUser.id(), stepId, slot);
     }
 
     @Operation(summary = "예산 현황 조회", description = "쓴 금액, 남은 예산, 예산 판정 결과 반환. 로그인 필요")

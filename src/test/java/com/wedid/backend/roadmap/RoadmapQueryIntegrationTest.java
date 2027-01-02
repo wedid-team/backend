@@ -119,6 +119,7 @@ class RoadmapQueryIntegrationTest {
         assertThat(venue.estimated().max()).isEqualByComparingTo("30000000");
         assertThat(venue.actualAmount()).isNull();
         assertThat(venue.completed()).isFalse();
+        assertThat(venue.contractVendors()).isEmpty();
 
         // 단계 안 할 일은 템플릿 순서(sort_order)대로, taskId로 바로 PATCH할 수 있다
         assertThat(venue.todos()).extracting(TodoResponse::title)
@@ -287,6 +288,16 @@ class RoadmapQueryIntegrationTest {
                 join todo_templates tt on tt.step_template_id = ps.step_template_id and tt.code like 'QUERY_COUNT_TEST_%'
                 where ps.plan_id = ?
                 """, GROOM, plan.planId());
+        // 금액 단계마다 계약 업체를 칸마다 둔다(예식장 1개, 스드메 3개)
+        jdbc.update("""
+                insert into plan_contract_vendors (plan_step_id, slot, name, amount, updated_by)
+                select ps.id, slot, '테스트: ' || slot, 1000000, ?
+                from plan_steps ps
+                join roadmap_step_templates st on st.id = ps.step_template_id
+                join (values ('VENUE', 'VENUE'), ('SDM', 'STUDIO'), ('SDM', 'DRESS'), ('SDM', 'MAKEUP'))
+                     as slots (cost_kind, slot) on slots.cost_kind = st.cost_kind
+                where ps.plan_id = ?
+                """, GROOM, plan.planId());
         flushAndClear();
 
         Statistics statistics = entityManager.getEntityManager().getEntityManagerFactory()
@@ -297,8 +308,10 @@ class RoadmapQueryIntegrationTest {
         RoadmapResponse roadmap = roadmapService.getRoadmap(GROOM);
 
         assertThat(roadmap.steps()).allSatisfy(step -> assertThat(step.todos()).hasSizeGreaterThanOrEqualTo(3));
-        // 회원의 계획 멤버, 계획, 멤버 목록, 단계 템플릿, 단계, 할 일, 할 일 템플릿, 회원, 로그인 계정 = 9
-        assertThat(statistics.getPrepareStatementCount()).isEqualTo(9);
+        assertThat(step(roadmap, "SDM_CONTRACT").contractVendors()).hasSize(3);
+        assertThat(step(roadmap, "VENUE_CONTRACT").contractVendors()).hasSize(1);
+        // 회원의 계획 멤버, 계획, 멤버 목록, 단계 템플릿, 단계, 할 일, 할 일 템플릿, 계약 업체, 회원, 로그인 계정 = 10
+        assertThat(statistics.getPrepareStatementCount()).isEqualTo(10);
     }
 
     @Test

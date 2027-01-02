@@ -13,6 +13,7 @@ import java.util.UUID;
 /**
  * 계획 정리(db.md 5.2). 초대 합류 때 혼자 쓰던 계획을 교체할 때와 계획 삭제(DELETE /api/v1/plans/me)가 함께 쓴다.
  * 행은 지우지 않는다: 계획은 REPLACED로 보관하고, 남은 초대 링크는 폐기하고, 멤버십만 지운다.
+ * 계획에 딸린 단계 · 할 일 · 계약 업체(plan_contract_vendors)도 그대로 남아 외래 키에 걸리지 않는다.
  * 호출하는 쪽이 계획 행을 잠근 뒤 읽은 멤버를 넘겨야 한다.
  */
 @Component

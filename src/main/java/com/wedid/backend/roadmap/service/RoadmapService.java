@@ -9,6 +9,10 @@ import com.wedid.backend.plan.repository.PlanRepository;
 import com.wedid.backend.plan.service.PlanNotFoundException;
 import com.wedid.backend.roadmap.dto.BudgetStatusResponse;
 import com.wedid.backend.plan.entity.PlanSchedule;
+import com.wedid.backend.roadmap.dto.ContractAmountRequest;
+import com.wedid.backend.roadmap.dto.ContractVendorRequest;
+import com.wedid.backend.roadmap.dto.ContractVendorResponse;
+import com.wedid.backend.roadmap.dto.ContractVendorSaveResponse;
 import com.wedid.backend.roadmap.dto.RoadmapResponse;
 import com.wedid.backend.roadmap.dto.RoadmapStepResponse;
 import com.wedid.backend.roadmap.entity.TodoTemplate;
@@ -23,13 +27,18 @@ import tools.jackson.databind.json.JsonMapper;
 import com.wedid.backend.roadmap.dto.TodoCreateRequest;
 import com.wedid.backend.roadmap.dto.TodoResponse;
 import com.wedid.backend.roadmap.dto.TodoUpdateRequest;
+import com.wedid.backend.roadmap.entity.PlanContractVendor;
+import com.wedid.backend.roadmap.entity.PlanContractVendor.Slot;
 import com.wedid.backend.roadmap.entity.PlanStep;
 import com.wedid.backend.roadmap.entity.PlanTodo;
 import com.wedid.backend.roadmap.entity.PlanTodo.AssignmentKind;
 import com.wedid.backend.roadmap.entity.RoadmapStepTemplate;
+import com.wedid.backend.roadmap.repository.PlanContractVendorRepository;
 import com.wedid.backend.roadmap.repository.PlanStepRepository;
 import com.wedid.backend.roadmap.repository.PlanTodoRepository;
 import com.wedid.backend.roadmap.repository.RoadmapStepTemplateRepository;
+import com.wedid.backend.vendor.entity.Vendor;
+import com.wedid.backend.vendor.repository.VendorRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -52,7 +61,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 로드맵 진행: 할 일 추가 · 삭제 · 체크 · 담당, 실제 계약 금액, 단계 완료, 남은 예산 판정.
+ * 로드맵 진행: 할 일 추가 · 삭제 · 체크 · 담당, 실제 계약 금액, 계약 업체, 단계 완료, 남은 예산 판정.
  * <ul>
  *   <li>계획을 만든 사람과 합류한 짝꿍 모두 같은 계획을 고친다. 내 계획에 없는 단계 · 할 일은 404.</li>
  *   <li>고칠 때는 계획 행을 잠가 저장한 순서대로 마지막 수정이 남게 한다(P-04). 충돌 안내는 없다.</li>
@@ -68,9 +77,11 @@ public class RoadmapService {
     private final PlanMemberRepository planMemberRepository;
     private final PlanStepRepository planStepRepository;
     private final PlanTodoRepository planTodoRepository;
+    private final PlanContractVendorRepository contractVendorRepository;
     private final RoadmapStepTemplateRepository stepTemplateRepository;
     private final EstimateRunRepository estimateRunRepository;
     private final TodoTemplateRepository todoTemplateRepository;
+    private final VendorRepository vendorRepository;
     private final UserRepository userRepository;
     private final OAuthAccountRepository oauthAccountRepository;
     private final JsonMapper jsonMapper;
@@ -81,9 +92,11 @@ public class RoadmapService {
             PlanMemberRepository planMemberRepository,
             PlanStepRepository planStepRepository,
             PlanTodoRepository planTodoRepository,
+            PlanContractVendorRepository contractVendorRepository,
             RoadmapStepTemplateRepository stepTemplateRepository,
             EstimateRunRepository estimateRunRepository,
             TodoTemplateRepository todoTemplateRepository,
+            VendorRepository vendorRepository,
             UserRepository userRepository,
             OAuthAccountRepository oauthAccountRepository,
             JsonMapper jsonMapper,
@@ -93,9 +106,11 @@ public class RoadmapService {
         this.planMemberRepository = planMemberRepository;
         this.planStepRepository = planStepRepository;
         this.planTodoRepository = planTodoRepository;
+        this.contractVendorRepository = contractVendorRepository;
         this.stepTemplateRepository = stepTemplateRepository;
         this.estimateRunRepository = estimateRunRepository;
         this.todoTemplateRepository = todoTemplateRepository;
+        this.vendorRepository = vendorRepository;
         this.userRepository = userRepository;
         this.oauthAccountRepository = oauthAccountRepository;
         this.jsonMapper = jsonMapper;
@@ -120,10 +135,12 @@ public class RoadmapService {
                 .sorted(Comparator.comparing(step -> templateById.get(step.getStepTemplateId()).getSortOrder()))
                 .toList();
         Map<UUID, List<TodoResponse>> todosByStep = todosByStep(steps, userId, members);
+        Map<UUID, List<ContractVendorResponse>> contractVendorsByStep = contractVendorsByStep(steps);
 
         List<RoadmapResponse.Step> stepResponses = steps.stream()
                 .map(step -> toRoadmapStep(step, templateById.get(step.getStepTemplateId()), plan, today,
-                        todosByStep.getOrDefault(step.getId(), List.of())))
+                        todosByStep.getOrDefault(step.getId(), List.of()),
+                        contractVendorsByStep.getOrDefault(step.getId(), List.of())))
                 .toList();
         UUID nextStepId = steps.stream()
                 .filter(step -> !step.isCompleted())
@@ -182,12 +199,22 @@ public class RoadmapService {
                         Collectors.mapping(todo -> toTodoResponse(todo, viewerId, members), Collectors.toList())));
     }
 
+    /** 단계별 계약 업체. 한 번에 읽어 칸 순서(VENUE, STUDIO, DRESS, MAKEUP)대로 둔다. */
+    private Map<UUID, List<ContractVendorResponse>> contractVendorsByStep(List<PlanStep> steps) {
+        return contractVendorRepository.findByPlanStepIdIn(steps.stream().map(PlanStep::getId).toList()).stream()
+                .sorted(Comparator.comparing(PlanContractVendor::getSlot))
+                .collect(Collectors.groupingBy(
+                        PlanContractVendor::getPlanStepId,
+                        Collectors.mapping(ContractVendorResponse::from, Collectors.toList())));
+    }
+
     private RoadmapResponse.Step toRoadmapStep(
             PlanStep step,
             RoadmapStepTemplate template,
             Plan plan,
             LocalDate today,
-            List<TodoResponse> todos
+            List<TodoResponse> todos,
+            List<ContractVendorResponse> contractVendors
     ) {
         boolean overdue = !step.isCompleted() && step.getRecommendedEndDate().isBefore(today);
         OffsetDateTime reviewedFor = step.getOverdueReviewedFor();
@@ -215,6 +242,7 @@ public class RoadmapService {
                 textItems(template.getGuidanceItems()),
                 null,
                 todos,
+                contractVendors,
                 step.getUpdatedBy(),
                 step.getUpdatedAt()
         );
@@ -336,6 +364,123 @@ public class RoadmapService {
 
         step.recordActualAmount(template, BigDecimal.valueOf(actualAmount), userId, OffsetDateTime.now(clock));
         return toStepResponse(step, template);
+    }
+
+    /**
+     * 계약 업체 추가 · 수정. 칸의 업체 정보를 통째로 덮어쓴다.
+     * <ul>
+     *   <li>예식장 단계는 VENUE, 스드메 단계는 STUDIO · DRESS · MAKEUP 칸만 쓴다. 다른 단계 · 칸이면 400, 내 계획의 단계가 아니면 404.</li>
+     *   <li>vendorId가 있으면 우리 DB 업체이고 칸과 유형이 맞아야 한다(아니면 400). 이름은 DB 업체 이름을 저장한다.</li>
+     *   <li>업체 금액이 바뀌면 실제 계약 금액을 업체 금액 합계로 다시 맞춘다({@link PlanStep#applyContractVendorTotal}).
+     *       이름 · 링크만 바뀌면 실제 계약 금액(직접 고친 합계 포함)을 그대로 둔다.</li>
+     *   <li>합계가 9자리 만 원 한도를 넘으면 400이고 아무것도 바꾸지 않는다.</li>
+     * </ul>
+     */
+    @Transactional
+    public ContractVendorSaveResponse saveContractVendor(
+            UUID userId,
+            UUID stepId,
+            String slotName,
+            ContractVendorRequest request
+    ) {
+        Slot slot = Slot.from(slotName);
+        Plan plan = myPlan(userId, true);
+        PlanStep step = myStep(plan, stepId);
+        RoadmapStepTemplate template = template(step);
+        requireSlotOf(template, slot);
+        String name = request.vendorId() == null ? request.normalizedName() : vendorName(request.vendorId(), slot);
+        BigDecimal amount = request.amount() == null ? null : BigDecimal.valueOf(request.amount());
+        String link = request.normalizedLink();
+        OffsetDateTime now = OffsetDateTime.now(clock);
+
+        List<PlanContractVendor> stepVendors = contractVendorRepository.findByPlanStepId(step.getId());
+        PlanContractVendor current = stepVendors.stream()
+                .filter(vendor -> vendor.getSlot() == slot)
+                .findFirst()
+                .orElse(null);
+        boolean amountChanged = !PlanContractVendor.sameAmount(current == null ? null : current.getAmount(), amount);
+        // 바꾸기 전에 합계 한도를 확인한다. 넘으면 업체도 실제 계약 금액도 저장하지 않는다
+        BigDecimal total = null;
+        if (amountChanged) {
+            List<BigDecimal> amounts = new ArrayList<>(stepVendors.stream()
+                    .filter(vendor -> vendor.getSlot() != slot)
+                    .map(PlanContractVendor::getAmount)
+                    .toList());
+            amounts.add(amount);
+            total = contractVendorTotal(amounts);
+        }
+
+        if (current == null) {
+            current = contractVendorRepository.save(
+                    PlanContractVendor.create(step.getId(), slot, request.vendorId(), name, amount, link, userId, now));
+        } else {
+            current.update(request.vendorId(), name, amount, link, userId, now);
+        }
+        if (amountChanged) {
+            step.applyContractVendorTotal(template, total, userId, now);
+        }
+        return new ContractVendorSaveResponse(step.getId(), step.getActualAmount(), ContractVendorResponse.from(current));
+    }
+
+    /**
+     * 계약 업체 삭제. 칸이 비어 있으면 404. 칸 규칙은 저장과 같다(다른 단계 · 칸이면 400).
+     * 지운 업체에 금액이 있었으면 실제 계약 금액을 남은 업체 금액 합계로 다시 맞춘다.
+     */
+    @Transactional
+    public void deleteContractVendor(UUID userId, UUID stepId, String slotName) {
+        Slot slot = Slot.from(slotName);
+        Plan plan = myPlan(userId, true);
+        PlanStep step = myStep(plan, stepId);
+        RoadmapStepTemplate template = template(step);
+        requireSlotOf(template, slot);
+
+        List<PlanContractVendor> stepVendors = contractVendorRepository.findByPlanStepId(step.getId());
+        PlanContractVendor target = stepVendors.stream()
+                .filter(vendor -> vendor.getSlot() == slot)
+                .findFirst()
+                .orElseThrow(RoadmapItemNotFoundException::contractVendor);
+        contractVendorRepository.delete(target);
+        if (target.getAmount() != null) {
+            BigDecimal total = contractVendorTotal(stepVendors.stream()
+                    .filter(vendor -> vendor != target)
+                    .map(PlanContractVendor::getAmount)
+                    .toList());
+            step.applyContractVendorTotal(template, total, userId, OffsetDateTime.now(clock));
+        }
+    }
+
+    /** 예식장 단계는 VENUE, 스드메 단계는 STUDIO · DRESS · MAKEUP 칸만 쓴다. */
+    private static void requireSlotOf(RoadmapStepTemplate template, Slot slot) {
+        if (!template.hasCost()) {
+            throw new IllegalArgumentException("계약 업체는 예식장 · 스드메 단계에만 저장할 수 있어요.");
+        }
+        if (template.getCostKind() != slot.costKind()) {
+            throw new IllegalArgumentException(
+                    "예식장 단계에는 VENUE, 스드메 단계에는 STUDIO · DRESS · MAKEUP 업체만 저장할 수 있어요.");
+        }
+    }
+
+    /** 고른 우리 DB 업체의 이름. 없는 업체이거나 칸과 유형이 다르면 400. */
+    private String vendorName(long vendorId, Slot slot) {
+        Vendor vendor = vendorRepository.findById(vendorId)
+                .orElseThrow(() -> new IllegalArgumentException("선택한 업체를 찾을 수 없어요."));
+        if (!slot.vendorCategory().equals(vendor.getCategory())) {
+            throw new IllegalArgumentException("선택한 업체는 " + slot.name() + " 업체가 아니에요.");
+        }
+        return vendor.getName();
+    }
+
+    /** 금액이 있는 업체의 합계. 금액이 있는 업체가 없으면 null. 9자리 만 원 한도를 넘으면 400. */
+    private static BigDecimal contractVendorTotal(List<BigDecimal> amounts) {
+        List<BigDecimal> known = amounts.stream().filter(Objects::nonNull).toList();
+        if (known.isEmpty()) {
+            return null;
+        }
+        BigDecimal total = known.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (total.compareTo(BigDecimal.valueOf(ContractAmountRequest.AMOUNT_MAX)) > 0) {
+            throw new IllegalArgumentException("업체 금액 합계가 999,999,999만 원을 넘어 저장할 수 없어요.");
+        }
+        return total;
     }
 
     /** 남은 예산 판정(R-03 · R-06 · R-09 · R-10). */
