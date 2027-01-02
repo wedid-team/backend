@@ -31,6 +31,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -92,7 +93,7 @@ class SdmVendorControllerTest {
 
     @Test
     void 목록은_생략한_값을_기본값으로_넘긴다() throws Exception {
-        when(sdmVendorService.getVendors(eq(USER_ID), eq("STUDIO"), isNull(), isNull(), eq("ALL"), eq("RECOMMENDED"), eq(0), eq(10)))
+        when(sdmVendorService.getVendors(eq(USER_ID), eq("STUDIO"), isNull(), isNull(), eq("ALL"), eq(false), eq("RECOMMENDED"), eq(0), eq(10)))
                 .thenReturn(listResponse());
 
         mockMvc.perform(get("/api/v1/sdm/vendors").param("category", "STUDIO").cookie(loggedIn()))
@@ -103,23 +104,49 @@ class SdmVendorControllerTest {
                 .andExpect(jsonPath("$.vendors[0].priceRange.max").value(1440000))
                 .andExpect(jsonPath("$.vendors[0].recommendedTypes[0]").value("VALUE"))
                 .andExpect(jsonPath("$.vendors[0].imageUrl").doesNotExist())
+                .andExpect(jsonPath("$.vendors[0].favorite").value(true))
                 .andExpect(jsonPath("$.insufficientVendors[0].pricePublished").value(false))
+                .andExpect(jsonPath("$.insufficientVendors[0].favorite").value(false))
                 .andExpect(jsonPath("$.insufficientVendors[0].marketPrice.min").value(1060000))
                 .andExpect(jsonPath("$.totalCount").value(1));
     }
 
     @Test
     void 목록은_고른_조건을_그대로_넘긴다() throws Exception {
-        when(sdmVendorService.getVendors(any(), any(), any(), any(), any(), any(), anyInt(), anyInt()))
+        when(sdmVendorService.getVendors(any(), any(), any(), any(), any(), anyBoolean(), any(), anyInt(), anyInt()))
                 .thenReturn(listResponse());
 
         mockMvc.perform(get("/api/v1/sdm/vendors").cookie(loggedIn())
                         .param("category", "DRESS").param("regionCode", "SEOUL_GANGNAM").param("tier", "PREMIUM")
-                        .param("priceVisibility", "PUBLISHED").param("sort", "PRICE_DESC")
+                        .param("priceVisibility", "PUBLISHED").param("favoriteOnly", "true").param("sort", "PRICE_DESC")
                         .param("page", "2").param("size", "5"))
                 .andExpect(status().isOk());
 
-        verify(sdmVendorService).getVendors(USER_ID, "DRESS", "SEOUL_GANGNAM", "PREMIUM", "PUBLISHED", "PRICE_DESC", 2, 5);
+        verify(sdmVendorService).getVendors(USER_ID, "DRESS", "SEOUL_GANGNAM", "PREMIUM", "PUBLISHED", true, "PRICE_DESC", 2, 5);
+    }
+
+    @Test
+    void 관심_업체만_보기에서_관심_업체가_없으면_200과_빈_목록이다() throws Exception {
+        when(sdmVendorService.getVendors(USER_ID, "STUDIO", null, null, "ALL", true, "RECOMMENDED", 0, 10))
+                .thenReturn(new SdmVendorListResponse("STANDARD", List.of(), List.of(), 0, 0, 0, 10, 0, false));
+
+        mockMvc.perform(get("/api/v1/sdm/vendors").param("category", "STUDIO").param("favoriteOnly", "true")
+                        .cookie(loggedIn()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.vendors").isEmpty())
+                .andExpect(jsonPath("$.insufficientVendors").isEmpty())
+                .andExpect(jsonPath("$.totalCount").value(0))
+                .andExpect(jsonPath("$.insufficientCount").value(0))
+                .andExpect(jsonPath("$.totalPages").value(0))
+                .andExpect(jsonPath("$.hasNext").value(false));
+    }
+
+    @Test
+    void 관심_업체만_보기_값이_참거짓이_아니면_400이다() throws Exception {
+        mockMvc.perform(get("/api/v1/sdm/vendors").param("category", "STUDIO").param("favoriteOnly", "yes-please")
+                        .cookie(loggedIn()))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(sdmVendorService);
     }
 
     @Test
@@ -127,7 +154,7 @@ class SdmVendorControllerTest {
         mockMvc.perform(get("/api/v1/sdm/vendors").cookie(loggedIn()))
                 .andExpect(status().isBadRequest());
 
-        when(sdmVendorService.getVendors(any(), eq("HALL"), any(), any(), any(), any(), anyInt(), anyInt()))
+        when(sdmVendorService.getVendors(any(), eq("HALL"), any(), any(), any(), anyBoolean(), any(), anyInt(), anyInt()))
                 .thenThrow(new IllegalArgumentException("스드메 유형은 STUDIO, DRESS, MAKEUP 중 하나여야 해요: HALL"));
         mockMvc.perform(get("/api/v1/sdm/vendors").param("category", "HALL").cookie(loggedIn()))
                 .andExpect(status().isBadRequest())
@@ -167,10 +194,10 @@ class SdmVendorControllerTest {
         SdmVendorSummary priced = new SdmVendorSummary(1L, "STUDIO", "르안", "강남구", "서울 강남구", "SEOUL_GANGNAM", "촬영",
                 new BigDecimal("1250000"), new BigDecimal("1060000"),
                 new PriceRange(new BigDecimal("1060000"), new BigDecimal("1440000")),
-                7, null, true, List.of("VALUE"), null, null);
+                7, null, true, List.of("VALUE"), null, null, true);
         SdmVendorSummary insufficient = new SdmVendorSummary(2L, "STUDIO", "가람스냅", "서초구", "서울 서초구", "SEOUL_GANGNAM", "촬영",
                 null, null, null, 1, null, false, null, null,
-                new MarketPrice(new BigDecimal("1060000"), new BigDecimal("1180000"), 3));
+                new MarketPrice(new BigDecimal("1060000"), new BigDecimal("1180000"), 3), false);
         return new SdmVendorListResponse("STANDARD", List.of(priced), List.of(insufficient), 1, 1, 0, 10, 1, false);
     }
 

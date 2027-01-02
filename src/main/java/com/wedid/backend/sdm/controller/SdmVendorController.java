@@ -37,7 +37,7 @@ public class SdmVendorController {
         this.sdmVendorService = sdmVendorService;
     }
 
-    @Operation(summary = "스드메 업체 목록 조회", description = "유형별 업체와 최저 단품가, 단품가 범위, 추천 조합 유형 반환. "
+    @Operation(summary = "스드메 업체 목록 조회", description = "유형별 업체와 최저 단품가, 단품가 범위, 추천 조합 유형, 관심 업체 여부 반환. "
             + "예산대로 업체를 거르지 않고 추천순 정렬에만 사용. 가격 없는 업체는 같은 지역 시세와 함께 별도 목록. 로그인 필요")
     @GetMapping
     public SdmVendorListResponse getVendors(
@@ -53,6 +53,9 @@ public class SdmVendorController {
             @Parameter(description = "가격 공개 필터. PUBLISHED면 가격 없는 업체 목록을 비움", example = "ALL",
                     schema = @Schema(allowableValues = {"ALL", "PUBLISHED"}))
             @RequestParam(defaultValue = "ALL") String priceVisibility,
+            @Parameter(description = "true면 내 관심 업체만 (가격 없는 업체 목록 포함). 개수와 페이지도 거른 결과 기준, "
+                    + "시세와 추천 조합 유형은 전체 업체 기준", example = "false")
+            @RequestParam(defaultValue = "false") boolean favoriteOnly,
             @Parameter(description = "정렬. RECOMMENDED는 추천 조합 업체 먼저, 나머지는 기본가 낮은 순", example = "RECOMMENDED",
                     schema = @Schema(allowableValues = {"RECOMMENDED", "PRICE_ASC", "PRICE_DESC"}))
             @RequestParam(defaultValue = "RECOMMENDED") String sort,
@@ -62,10 +65,10 @@ public class SdmVendorController {
             @RequestParam(defaultValue = "10") int size
     ) {
         return sdmVendorService.getVendors(
-                loginUser.id(), category, regionCode, tier, priceVisibility, sort, page, size);
+                loginUser.id(), category, regionCode, tier, priceVisibility, favoriteOnly, sort, page, size);
     }
 
-    @Operation(summary = "스드메 업체 비교", description = "같은 유형 업체 1~3곳의 상세 정보를 요청한 순서대로 반환. "
+    @Operation(summary = "스드메 업체 비교", description = "같은 유형 업체 1~3곳의 상세 정보와 관심 업체 여부를 요청한 순서대로 반환. "
             + "3곳 초과 · 유형 혼합은 400. 로그인 필요")
     @GetMapping("/compare")
     public SdmVendorCompareResponse compare(
@@ -78,7 +81,7 @@ public class SdmVendorController {
         return sdmVendorService.compare(loginUser.id(), vendorIds, tier);
     }
 
-    @Operation(summary = "스드메 업체 상세 조회", description = "업체 정보, 연락처, 가격 출처, 같은 지역의 비슷한 업체 최대 3곳 반환. "
+    @Operation(summary = "스드메 업체 상세 조회", description = "업체 정보, 연락처, 가격 출처, 관심 업체 여부, 같은 지역의 비슷한 업체 최대 3곳 반환. "
             + "없는 업체나 예식장이면 404. 로그인 필요")
     @GetMapping("/{vendorId}")
     public SdmVendorDetailResponse getVendor(

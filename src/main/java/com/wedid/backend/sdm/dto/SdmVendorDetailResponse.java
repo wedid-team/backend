@@ -10,6 +10,7 @@ import java.util.List;
 /**
  * 스드메 업체 상세. 목록 항목({@link SdmVendorSummary})과 같은 값에 연락처 · 메모 · 가격 출처 · 비슷한 업체를 더한다.
  *
+ * @param favorite       내 관심 업체인지 (짝꿍 것은 포함하지 않는다)
  * @param phone          전화번호. 수집 데이터에 없으면 null
  * @param notes          원본 메모. 없으면 null
  * @param sources        단품가 출처 (대행사 · 참가격 게시판 URL · 자료 기준). 가격이 없으면 빈 목록
@@ -33,6 +34,7 @@ public record SdmVendorDetailResponse(
         List<String> recommendedTypes,
         String imageUrl,
         MarketPrice marketPrice,
+        boolean favorite,
         String phone,
         String notes,
         List<Source> sources,
