@@ -18,10 +18,16 @@ public record HallDetailResponse(
         String notes,
         Integer capacityMin,
         Integer capacityMax,
+        Integer guaranteedGuests,
+        Long rentalMinPrice,
+        Long rentalMaxPrice,
+        Long mealMinPrice,
+        Long mealMaxPrice,
         Long estimatedMinPrice,
         Long estimatedMaxPrice,
         String informationStatus,
         List<String> moodTags,
+        List<String> hallTypes,
         List<PriceSourceResponse> priceSources
 ) {
     public record PriceSourceResponse(

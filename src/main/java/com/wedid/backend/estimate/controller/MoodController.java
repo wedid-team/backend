@@ -23,12 +23,12 @@ public class MoodController {
     @GetMapping("/moods")
     public List<MoodResponse> getMoods() {
         return List.of(
-                new MoodResponse("BRIGHT", "화사한"),
-                new MoodResponse("GRAND", "웅장한"),
-                new MoodResponse("CLASSIC", "클래식"),
-                new MoodResponse("GREENERY", "그리너리"),
-                new MoodResponse("LUXURY", "럭셔리"),
-                new MoodResponse("ANY", "상관없어요")
+                new MoodResponse("화사한", "화사한"),
+                new MoodResponse("웅장한", "웅장한"),
+                new MoodResponse("클래식", "클래식"),
+                new MoodResponse("그리너리", "그리너리"),
+                new MoodResponse("럭셔리", "럭셔리"),
+                new MoodResponse("상관없어요", "상관없어요")
         );
     }
 }

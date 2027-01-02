@@ -144,6 +144,10 @@ public class Vendor {
         return moodTagsRaw;
     }
 
+    public String getConceptTagsRaw() {
+        return conceptTagsRaw;
+    }
+
     public String getSourceUrl() {
         return sourceUrl;
     }

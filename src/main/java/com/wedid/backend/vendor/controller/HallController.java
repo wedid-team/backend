@@ -39,7 +39,8 @@ public class HallController {
             @RequestParam(defaultValue = "name") String sort,
             @RequestParam(required = false) Long userBudget,
             @RequestParam(required = false) Set<String> moodFilters,
-            @RequestParam(defaultValue = "ALL") String priceVisibility
+            @RequestParam(defaultValue = "ALL") String priceVisibility,
+            @RequestParam(required = false) String hallType
     ) {
         return hallService.getHalls(
                 regionCode,
@@ -51,7 +52,8 @@ public class HallController {
                 sort,
                 userBudget,
                 moodFilters,
-                priceVisibility
+                priceVisibility,
+                hallType
         );
     }
     @Operation(summary = "예식장 상세 조회", description = "예식장 한 곳의 기본 정보, 주소(지도 표시용), 예상 비용 반환. 로그인 필요")
