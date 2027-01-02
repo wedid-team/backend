@@ -2,6 +2,9 @@ package com.wedid.backend.sdm;
 
 import com.wedid.backend.estimate.dto.EstimateRequest.WeddingDateType;
 import com.wedid.backend.estimate.dto.HallCostEstimate;
+import com.wedid.backend.estimate.entity.CalculationPolicy;
+import com.wedid.backend.estimate.entity.SdmBudgetBand;
+import com.wedid.backend.estimate.repository.SdmBudgetBandRepository;
 import com.wedid.backend.estimate.service.EstimateService;
 import com.wedid.backend.plan.dto.PlanRequest;
 import com.wedid.backend.plan.service.PlanEstimateRecorder;
@@ -15,6 +18,7 @@ import com.wedid.backend.sdm.dto.SdmCombinationsResponse.UnavailableReason;
 import com.wedid.backend.sdm.repository.SdmBasePriceRepository;
 import com.wedid.backend.sdm.service.SdmEstimateCalculator;
 import com.wedid.backend.sdm.service.SdmService;
+import com.wedid.backend.sdm.service.TierRange;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -23,6 +27,7 @@ import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabas
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.jdbc.Sql;
 import tools.jackson.databind.json.JsonMapper;
@@ -32,7 +37,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,8 +50,9 @@ import static org.mockito.Mockito.when;
 
 /**
  * 로컬 PostgreSQL에 대해 스드메 예산대 · 조합 조회를 검증한다.
- * 업체 · 가격은 실제 XLSX에서 옮긴 sdm-fixture.sql, 경계는 테스트 전용 250 · 350 · 450만 원(plan-active-policy-fixture.sql).
- * 기대값은 같은 규칙을 Python으로 따로 계산해 맞췄다. 각 테스트는 롤백된다.
+ * 업체 · 가격은 실제 XLSX에서 옮긴 sdm-fixture.sql, 경계는 최종 디자인(sql/040)과 같은 250 · 350 · 450만 원을
+ * 테스트 전용 정책(plan-active-policy-fixture.sql)으로 둔다. 250만 이하 BASIC · 350만 이하 STANDARD · 450만 미만 PREMIUM · 450만 이상 LUXURY.
+ * 기대값은 같은 규칙을 Python · SQL로 따로 계산해 맞췄다. 각 테스트는 롤백된다.
  */
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -59,9 +67,11 @@ class SdmServiceIntegrationTest {
     static final long LE_AN = 990001;          // 스튜디오 르안
     static final long LAURA = 990002;          // 스튜디오 로라스튜디오 (토탈 구성 행 1개는 빠져야 한다)
     static final long ILD_HANNAM = 990004;     // 스튜디오 일드한남
+    static final long EVE_ROSE = 990005;       // 스튜디오 이브로제하우스
     static final long POLARIS = 990006;        // 드레스 폴라리스
     static final long LIAN_MARIE = 990007;     // 드레스 리안마리
     static final long CLARA = 990009;          // 드레스 클라라
+    static final long IRUN = 990010;           // 드레스 이룬
     static final long LONA = 990011;           // 메이크업 로나
     static final long LULU = 990012;           // 메이크업 룰루
     static final long VOID = 990013;           // 메이크업 보이드바이박철
@@ -85,6 +95,15 @@ class SdmServiceIntegrationTest {
 
     @Autowired
     private PlanService planService;
+
+    @Autowired
+    private PlanPolicyResolver policyResolver;
+
+    @Autowired
+    private SdmBudgetBandRepository bandRepository;
+
+    @Autowired
+    private JdbcTemplate jdbc;
 
     @MockitoBean
     private EstimateService estimateService;
@@ -117,7 +136,8 @@ class SdmServiceIntegrationTest {
         assertThat(basis.candidateVendorCounts()).extracting(SdmCombinationsResponse.CategoryCount::count)
                 .containsExactly(5, 5, 5);
         assertThat(basis.combinationCount()).isEqualTo(125);
-        assertThat(basis.combinationCountInTier()).isEqualTo(54);
+        // 350만 초과 ~ 450만 미만. 합계가 정확히 450만인 조합(이브로제하우스 · 폴라리스 · 룰루)은 LUXURY라 빠진다
+        assertThat(basis.combinationCountInTier()).isEqualTo(53);
         assertThat(basis.targets()).extracting(SdmCombinationsResponse.Target::type)
                 .containsExactly("VALUE", "BALANCED", "PREMIUM");
         assertThat(basis.selectionRule()).contains("25%", "겹치면 제외", "있는 만큼");
@@ -182,9 +202,65 @@ class SdmServiceIntegrationTest {
 
         assertThat(luxury.tier().code()).isEqualTo("LUXURY");
         assertThat(luxury.tier().upperAmount()).isNull();
+        // 450만 이상: 합계가 정확히 450만인 조합까지 56개. 목표는 그중 하위 25 · 50 · 75% 지점
+        assertThat(luxury.basis().combinationCountInTier()).isEqualTo(56);
+        assertThat(luxury.basis().targets()).extracting(t -> t.amount().longValueExact())
+                .containsExactly(4_810_000L, 5_470_000L, 5_960_000L);
         assertThat(luxury.combinations()).extracting(c -> c.totalBasePrice().longValueExact())
-                .containsExactly(4_867_500L, 5_545_000L, 5_450_000L)
+                .containsExactly(4_810_000L, 5_455_000L, 5_192_500L)
                 .allSatisfy(total -> assertThat(total).isGreaterThan(4_500_000L));
+        assertThat(vendorIds(luxury.combinations().get(0))).containsExactly(EVE_ROSE, LIAN_MARIE, VOID);
+        assertThat(vendorIds(luxury.combinations().get(1))).containsExactly(LE_AN, IRUN, LONA);
+        assertThat(vendorIds(luxury.combinations().get(2))).containsExactly(ILD_HANNAM, CLARA, ADIDO);
+    }
+
+    @Test
+    void 합계가_경계값과_같은_조합은_최종_디자인_규칙대로_한_예산대에만_들어간다() {
+        // 125개 조합 중 합계가 정확히 450만인 조합이 1개 있다 (이브로제하우스 262.5만 + 폴라리스 108만 + 룰루 79.5만)
+        long basic = countInTier("BASIC");
+        long standard = countInTier("STANDARD");
+        long premium = countInTier("PREMIUM");
+        long luxury = countInTier("LUXURY");
+
+        assertThat(List.of(basic, standard, premium, luxury)).containsExactly(0L, 16L, 53L, 56L);
+        // 빈틈 · 겹침이 없으면 네 예산대의 조합 수 합이 전체 조합 수와 같다
+        assertThat(basic + standard + premium + luxury).isEqualTo(125L);
+    }
+
+    @Test
+    @Sql({"/sql/plan-fixture.sql", "file:sql/040_update_sdm_bands_to_final_design.sql", "/sql/sdm-fixture.sql"})
+    void 최종_디자인_정책에서도_네_예산대_조합_수가_같고_빈틈과_겹침이_없다() {
+        assertThat(sdmService.getCombinations(GROOM, "STANDARD").basis().policyVersion()).isEqualTo("2027-01-active-1");
+        assertThat(List.of(countInTier("BASIC"), countInTier("STANDARD"), countInTier("PREMIUM"), countInTier("LUXURY")))
+                .containsExactly(0L, 16L, 53L, 56L);
+    }
+
+    @Test
+    @Sql({"/sql/plan-fixture.sql", "file:sql/040_update_sdm_bands_to_final_design.sql"})
+    void 최종_디자인_경계값_250만_350만_450만은_정해진_예산대에만_들어간다() {
+        CalculationPolicy policy = policyResolver.currentPolicy();
+        assertThat(policy.getVersion()).isEqualTo("2027-01-active-1");
+        List<SdmBudgetBand> bands = bandRepository.findByPolicyIdOrderBySortOrder(policy.getId());
+
+        Map<Long, String> expected = new LinkedHashMap<>();
+        expected.put(0L, "BASIC");
+        expected.put(2_499_999L, "BASIC");
+        expected.put(2_500_000L, "BASIC");
+        expected.put(2_500_001L, "STANDARD");
+        expected.put(3_499_999L, "STANDARD");
+        expected.put(3_500_000L, "STANDARD");
+        expected.put(3_500_001L, "PREMIUM");
+        expected.put(4_499_999L, "PREMIUM");
+        expected.put(4_500_000L, "LUXURY");
+        expected.put(4_500_001L, "LUXURY");
+        expected.put(100_000_000L, "LUXURY");
+
+        expected.forEach((amount, code) -> assertThat(bands.stream()
+                .filter(band -> TierRange.of(band, bands).orElseThrow().contains(amount))
+                .map(SdmBudgetBand::getCode)
+                .toList())
+                .as("%,d원", amount)
+                .containsExactly(code));
     }
 
     @Test
@@ -235,26 +311,47 @@ class SdmServiceIntegrationTest {
     }
 
     @Test
-    @Sql({"/sql/plan-fixture.sql", "file:sql/035_seed_active_policy_sdm_bands.sql"})
+    @Sql({"/sql/plan-fixture.sql", "file:sql/040_update_sdm_bands_to_final_design.sql"})
     void 확정된_예산대_경계를_ACTIVE_정책에서_읽는다() {
         SdmBudgetTiersResponse response = sdmService.getBudgetTiers();
 
-        assertThat(response.policyVersion()).isEqualTo("2026-11-active-1");
+        assertThat(response.policyVersion()).isEqualTo("2027-01-active-1");
         assertThat(response.policyStatus()).isEqualTo("ACTIVE");
         assertThat(response.defaultTierCode()).isEqualTo("STANDARD");
         assertThat(response.tiers()).extracting(SdmBudgetTiersResponse.Tier::code)
                 .containsExactly("BASIC", "STANDARD", "PREMIUM", "LUXURY");
         assertThat(response.tiers()).extracting(SdmBudgetTiersResponse.Tier::lowerAmount)
                 .usingComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-                .containsExactly(null, new BigDecimal("3600000"), new BigDecimal("4200000"), new BigDecimal("5300000"));
+                .containsExactly(null, new BigDecimal("2500000"), new BigDecimal("3500000"), new BigDecimal("4500000"));
         assertThat(response.tiers()).extracting(SdmBudgetTiersResponse.Tier::upperAmount)
                 .usingComparatorForType(BigDecimal::compareTo, BigDecimal.class)
-                .containsExactly(new BigDecimal("3600000"), new BigDecimal("4200000"), new BigDecimal("5300000"), null);
-        assertThat(response.tiers()).allSatisfy(tier -> {
-            assertThat(tier.lowerInclusive()).isTrue();
-            assertThat(tier.upperInclusive()).isFalse();
-            assertThat(tier.boundaryDefined()).isTrue();
-        });
+                .containsExactly(new BigDecimal("2500000"), new BigDecimal("3500000"), new BigDecimal("4500000"), null);
+        // 250만 이하 · 250만 초과 ~ 350만 이하 · 350만 초과 ~ 450만 미만 · 450만 이상
+        // (BASIC 하한 · LUXURY 상한은 금액이 없어 포함 여부를 쓰지 않는다. 035와 같은 값)
+        assertThat(response.tiers()).extracting(SdmBudgetTiersResponse.Tier::lowerInclusive)
+                .containsExactly(true, false, false, true);
+        assertThat(response.tiers()).extracting(SdmBudgetTiersResponse.Tier::upperInclusive)
+                .containsExactly(true, true, false, false);
+        assertThat(response.tiers()).allSatisfy(tier -> assertThat(tier.boundaryDefined()).isTrue());
+    }
+
+    @Test
+    @Sql({"/sql/plan-fixture.sql", "file:sql/035_seed_active_policy_sdm_bands.sql",
+            "file:sql/040_update_sdm_bands_to_final_design.sql", "file:sql/040_update_sdm_bands_to_final_design.sql"})
+    void 마이그레이션_040은_두_번_실행해도_ACTIVE_정책이_하나이고_이전_정책_예산대는_그대로_남는다() {
+        assertThat(jdbc.queryForList("select version from calculation_policies where status = 'ACTIVE'", String.class))
+                .containsExactly("2027-01-active-1");
+        assertThat(jdbc.queryForObject("select status from calculation_policies where version = '2026-11-active-1'",
+                String.class)).isEqualTo("RETIRED");
+        assertThat(jdbc.queryForObject("""
+                select count(*) from sdm_budget_bands b join calculation_policies p on p.id = b.policy_id
+                where p.version = '2027-01-active-1'""", Integer.class)).isEqualTo(4);
+        // 이전 정책으로 저장된 계획 · 계산 기록이 참조하므로 035 예산대는 고치지 않는다
+        assertThat(jdbc.queryForList("""
+                select b.upper_amount from sdm_budget_bands b join calculation_policies p on p.id = b.policy_id
+                where p.version = '2026-11-active-1' and b.upper_amount is not null order by b.sort_order""", BigDecimal.class))
+                .usingElementComparator(BigDecimal::compareTo)
+                .containsExactly(new BigDecimal("3600000"), new BigDecimal("4200000"), new BigDecimal("5300000"));
     }
 
     @Test
@@ -272,6 +369,10 @@ class SdmServiceIntegrationTest {
 
     private static List<Long> vendorIds(Combination combination) {
         return combination.items().stream().map(Item::vendorId).toList();
+    }
+
+    private long countInTier(String tierCode) {
+        return sdmService.getCombinations(GROOM, tierCode).basis().combinationCountInTier();
     }
 
     @Test

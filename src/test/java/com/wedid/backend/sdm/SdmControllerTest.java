@@ -74,14 +74,17 @@ class SdmControllerTest {
 
     @Test
     void 예산대_목록은_비회원도_볼_수_있다() throws Exception {
-        when(sdmService.getBudgetTiers()).thenReturn(new SdmBudgetTiersResponse("2026-11-active-1", "ACTIVE", "STANDARD",
+        when(sdmService.getBudgetTiers()).thenReturn(new SdmBudgetTiersResponse("2027-01-active-1", "ACTIVE", "STANDARD",
                 List.of(new SdmBudgetTiersResponse.Tier("STANDARD", "스탠다드", 2,
-                        new BigDecimal("3600000"), true, new BigDecimal("4200000"), false, true))));
+                        new BigDecimal("2500000"), false, new BigDecimal("3500000"), true, true))));
 
         mockMvc.perform(get("/api/v1/sdm/budget-tiers"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.defaultTierCode").value("STANDARD"))
-                .andExpect(jsonPath("$.tiers[0].lowerAmount").value(3600000))
+                .andExpect(jsonPath("$.tiers[0].lowerAmount").value(2500000))
+                .andExpect(jsonPath("$.tiers[0].lowerInclusive").value(false))
+                .andExpect(jsonPath("$.tiers[0].upperAmount").value(3500000))
+                .andExpect(jsonPath("$.tiers[0].upperInclusive").value(true))
                 .andExpect(jsonPath("$.tiers[0].boundaryDefined").value(true));
     }
 
@@ -116,11 +119,16 @@ class SdmControllerTest {
         mockMvc.perform(get("/api/v1/sdm/combinations").param("tier", "PREMIUM").cookie(loggedIn()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.tier.code").value("PREMIUM"))
+                .andExpect(jsonPath("$.tier.lowerAmount").value(3500000))
+                .andExpect(jsonPath("$.tier.lowerInclusive").value(false))
+                .andExpect(jsonPath("$.tier.upperAmount").value(4500000))
+                .andExpect(jsonPath("$.tier.upperInclusive").value(false))
                 .andExpect(jsonPath("$.combinations[0].type").value("VALUE"))
                 .andExpect(jsonPath("$.combinations[0].items[0].officialUrl").doesNotExist())
                 .andExpect(jsonPath("$.combinations[0].items[0].sources[0].agencyName").value("더리본"))
                 .andExpect(jsonPath("$.unavailableReason").doesNotExist())
-                .andExpect(jsonPath("$.basis.combinationCountInTier").value(54));
+                .andExpect(jsonPath("$.basis.combinationCountInTier").value(53))
+                .andExpect(jsonPath("$.basis.policyVersion").value("2027-01-active-1"));
     }
 
     @Test
@@ -146,12 +154,12 @@ class SdmControllerTest {
                 new BigDecimal("1842500"), new SdmCombinationsResponse.PriceRange(new BigDecimal("1650000"), new BigDecimal("1980000")),
                 6, 5, null, List.of(new SdmCombinationsResponse.Source("더리본", "https://www.price.go.kr/", "2026-01", null)));
         return new SdmCombinationsResponse(
-                new SdmCombinationsResponse.Tier("PREMIUM", "프리미엄", new BigDecimal("4200000"), true, new BigDecimal("5300000"), false),
-                List.of(new SdmCombinationsResponse.Combination("VALUE", "실속형", new BigDecimal("4380000"),
-                        new SdmCombinationsResponse.PriceRange(new BigDecimal("4000000"), new BigDecimal("4800000")),
-                        new BigDecimal("4380000"), List.of(item))),
+                new SdmCombinationsResponse.Tier("PREMIUM", "프리미엄", new BigDecimal("3500000"), false, new BigDecimal("4500000"), false),
+                List.of(new SdmCombinationsResponse.Combination("VALUE", "실속형", new BigDecimal("3717500"),
+                        new SdmCombinationsResponse.PriceRange(new BigDecimal("3360000"), new BigDecimal("4070000")),
+                        new BigDecimal("3717500"), List.of(item))),
                 null,
-                new SdmCombinationsResponse.Basis("p", "s", "b", "e", List.of(), List.of(), 125, 54, List.of(), "2026-11-active-1"));
+                new SdmCombinationsResponse.Basis("p", "s", "b", "e", List.of(), List.of(), 125, 53, List.of(), "2027-01-active-1"));
     }
 
     private Cookie loggedIn() {
